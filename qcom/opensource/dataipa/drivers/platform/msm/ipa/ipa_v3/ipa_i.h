@@ -2610,6 +2610,7 @@ struct ipa3_context {
 	bool eogre_enabled;
 	bool is_device_crashed;
 	bool ulso_wa;
+	bool fnr_stats_not_supported;
 	u64 gsi_msi_addr;
 	spinlock_t notifier_lock;
 	struct raw_notifier_head *ipa_rmnet_notifier_list_internal;
@@ -2731,6 +2732,7 @@ struct ipa3_plat_drv_res {
 	bool use_pm_wrapper;
 	bool use_tput_est_ep;
 	bool ulso_wa;
+	bool fnr_stats_not_supported;
 	bool ipa_wdi_opt_dpath;
 	u8 coal_ipv4_id_ignore;
 };
