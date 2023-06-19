@@ -2506,6 +2506,11 @@ int sipa_i2c_probe(
 
 	sipa_compatible_chips_adapt(si_pa);
 
+	if (CHIP_TYPE_SIA8100X != si_pa->chip_type) {
+		/* load firmware */
+		sipa_param_load_fw(&client->dev);
+	}
+
 #ifdef SIA91XX_TYPE
 	ret = sia91xx_detect_chip(si_pa);
 	if (ret < 0) {
@@ -2889,8 +2894,11 @@ static int sipa_probe(struct platform_device *pdev)
 	si_pa->sia91xx_wq = create_singlethread_workqueue(work_name);
 	if (!si_pa->sia91xx_wq)
 		return -ENOMEM;
-	/* load firmware */
-	sipa_param_load_fw(&pdev->dev);
+
+	if (CHIP_TYPE_SIA8100X == si_pa->chip_type) {
+		/* load firmware */
+		sipa_param_load_fw(&pdev->dev);
+	}
 
 out:
 	if (0 == disable_pin) {
