@@ -41,6 +41,9 @@
 #include <bindings/audio-codec-port-types.h>
 #include "holi-port-config.h"
 #include "msm_holi_dailink.h"
+#ifdef CONFIG_SND_SOC_SIPA
+#include "codecs/sia81xx/sipa_aux_dev_if.h"
+#endif /*CONFIG_SND_SOC_SIPA*/
 
 #define DRV_NAME "holi-asoc-snd"
 #define __CHIPSET__ "HOLI "
@@ -6798,6 +6801,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		goto err;
 	}
 
+	#ifdef CONFIG_SND_SOC_SIPA
+	soc_aux_init_only_sia81xx(pdev, card);
+	#endif /*CONFIG_SND_SOC_SIPA*/
+
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
 		if (codec_reg_done)
@@ -6926,6 +6933,9 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 
 	return 0;
 err:
+	#ifdef CONFIG_SND_SOC_SIPA
+	soc_aux_deinit_only_sia81xx(pdev, card);
+	#endif /*CONFIG_SND_SOC_SIPA*/
 	devm_kfree(&pdev->dev, pdata);
 	return ret;
 }
