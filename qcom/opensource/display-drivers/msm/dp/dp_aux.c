@@ -6,7 +6,7 @@
 
 #include <linux/delay.h>
 
-#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
+#if IS_ENABLED(CONFIG_QCOM_DP_FSA4480_I2C)
 #include <linux/soc/qcom/fsa4480-i2c.h>
 #elif IS_ENABLED(CONFIG_QCOM_WCD939X_I2C)
 #include <linux/soc/qcom/wcd939x-i2c.h>
@@ -772,7 +772,7 @@ static void dp_aux_set_sim_mode(struct dp_aux *dp_aux,
 	mutex_unlock(&aux->mutex);
 }
 
-#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
+#if IS_ENABLED(CONFIG_QCOM_DP_FSA4480_I2C)
 static int dp_aux_configure_fsa_switch(struct dp_aux *dp_aux,
 		bool enable, int orientation)
 {
@@ -915,7 +915,7 @@ struct dp_aux *dp_aux_get(struct device *dev, struct dp_catalog_aux *catalog,
 	dp_aux->set_sim_mode = dp_aux_set_sim_mode;
 	dp_aux->ipc_log_context = ipc_log_context;
 
-#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
+#if IS_ENABLED(CONFIG_QCOM_DP_FSA4480_I2C)
 	dp_aux->switch_configure = dp_aux_configure_fsa_switch;
 	dp_aux->switch_register_notifier = fsa4480_reg_notifier;
 	dp_aux->switch_unregister_notifier = fsa4480_unreg_notifier;
