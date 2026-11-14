@@ -1016,7 +1016,7 @@ static ssize_t gtp_sleep_read(struct file *file, char __user *buf,
 	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	u8 temp_buf[64] = {0};
 
-	snprintf(temp_buf, strlen(temp_buf), "%s\n", cd->sleep_enable);
+	snprintf(temp_buf, sizeof(temp_buf), "%d\n", cd->sleep_enable);
 
 	return simple_read_from_buffer(buf, count, pos, temp_buf, strlen(temp_buf));
 }
