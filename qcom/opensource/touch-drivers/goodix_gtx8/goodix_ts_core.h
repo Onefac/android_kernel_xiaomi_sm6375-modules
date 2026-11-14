@@ -839,17 +839,10 @@ void goodix_msg_printf(const char *fmt, ...);
 int goodix_bus_init(void);
 void goodix_bus_exit(void);
 #ifndef CONFIG_WT_QGKI
-int goodix_tools_init(void);
-void goodix_tools_exit(void);
 int goodix_gsx_gesture_init(void);
 void goodix_gsx_gesture_exit(void);
 #endif
 int goodix_do_fw_update(int mode);
-extern int sync_read_rawdata( unsigned int reg,
-		unsigned char *data, unsigned int len);
-extern int gtx8_get_rawdata(void *tsdev, struct ts_rawdata_info *info);
-extern void set_test_flag(int flag);
-extern int gtx8_dump_data(void *tsdev, char *buf, int *buf_size);
 int goodix_get_cfg_value(struct goodix_ts_core *core_data,
 			u8 *config, u8 *buf, u8 len, u8 sub_bag_num, u8 offset);
 struct drm_panel *goodix_get_panel(void);
