@@ -27,17 +27,9 @@
 #include <linux/proc_fs.h>
 #include <linux/of_irq.h>
 #include <linux/uaccess.h>
-#if defined(CONFIG_DRM)
 #include <drm/drm_panel.h>
-#include <drm/drm_notifier.h>
 #include <linux/notifier.h>
-#include <linux/fb.h>
-#elif defined(CONFIG_FB)
-#include <linux/notifier.h>
-#include <linux/fb.h>
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-#include <linux/earlysuspend.h>
-#endif
+#include <linux/soc/qcom/panel_event_notifier.h>
 
 #include "goodix_ts_core.h"
 
@@ -2653,7 +2645,6 @@ static int gtp_reset_mode(int mode)
 #endif
 /* add xiaomi game mode end */
 
-#if defined(CONFIG_DRM)
 static void goodix_ts_resume_work(struct work_struct *work)
 {
 	struct goodix_ts_core *core_data =
@@ -2668,156 +2659,60 @@ static void goodix_ts_suspend_work(struct work_struct *work)
 	goodix_ts_suspend(core_data);
 }
 
-/**
- * goodix_ts_fb_notifier_callback - Framebuffer notifier callback
- * Called by kernel during framebuffer blanck/unblank phrase
- */
-int goodix_ts_fb_notifier_callback(struct notifier_block *self,
-	unsigned long event, void *data)
+static void goodix_ts_panel_notifier_callback(enum panel_event_notifier_tag tag,
+		struct panel_event_notification *notification, void *client_data)
 {
-	struct goodix_ts_core *core_data =
-		container_of(self, struct goodix_ts_core, fb_notifier);
-	struct drm_notify_data *fb_event = data;
-	int blank;
+	struct goodix_ts_core *core_data = client_data;
 
-	if (fb_event && fb_event->data && core_data) {
-		blank = *(int *)(fb_event->data);
-		flush_workqueue(core_data->ts_workqueue);
-		if (event == DRM_EVENT_BLANK && blank == DRM_BLANK_UNBLANK) {
-			ts_info("notifier tp event:%d, code:%d.", event, blank);
+	if (!notification || !core_data || !core_data->ts_workqueue)
+		return;
+
+	switch (notification->notif_type) {
+	case DRM_PANEL_EVENT_UNBLANK:
+		if (notification->notif_data.early_trigger) {
 			ts_info("touchpanel resume");
-			queue_work(core_data->ts_workqueue, &core_data->resume_work);
-		} else if (event == DRM_EVENT_BLANK && (blank == DRM_BLANK_POWERDOWN ||
-			blank == DRM_BLANK_LP1 || blank == DRM_BLANK_LP2)) {
-			ts_info("notifier tp event:%d, code:%d.", event, blank);
-			ts_info("touchpanel suspend by %s", blank == DRM_BLANK_POWERDOWN ? "blank" : "doze");
-			queue_work(core_data->ts_workqueue, &core_data->suspend_work);
-		}
-	}
-
-	return 0;
-}
-
-/*static int drm_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
-{
-	int *blank = NULL;
-	struct drm_panel_notifier *evdata = data;
-	struct goodix_ts_core *core_data = container_of(self, struct goodix_ts_core, drm_notifier);
-
-	if (!(event == DRM_PANEL_EARLY_EVENT_BLANK || event == DRM_PANEL_EVENT_BLANK)) {
-		return 0;
-	}
-	blank = evdata->data;
-	switch (*blank) {
-	case DRM_PANEL_BLANK_UNBLANK:
-		if (DRM_PANEL_EARLY_EVENT_BLANK == event) {
-			ts_info("resume: event = %lu, blank = %d, not care\n", event, *blank);
-		} else if (DRM_PANEL_EVENT_BLANK == event) {
-			ts_info("resume: event = %lu, blank = %d\n", event, *blank);
-			queue_work(core_data->ts_workqueue, &core_data->resume_work);
+			flush_workqueue(core_data->ts_workqueue);
+			queue_work(core_data->ts_workqueue,
+				   &core_data->resume_work);
 		}
 		break;
-
-	case DRM_PANEL_BLANK_POWERDOWN:
-		if (DRM_PANEL_EARLY_EVENT_BLANK == event) {
-			ts_info("suspend: event = %lu, blank = %d\n", event, *blank);
-			cancel_work_sync(&core_data->resume_work);
-			goodix_ts_suspend(core_data);
-		} else if (DRM_PANEL_EVENT_BLANK == event) {
-			ts_info("suspend: event = %lu, blank = %d, not care\n", event, *blank);
+	case DRM_PANEL_EVENT_BLANK:
+	case DRM_PANEL_EVENT_BLANK_LP:
+		if (notification->notif_data.early_trigger) {
+			ts_info("touchpanel suspend by %s",
+				notification->notif_type == DRM_PANEL_EVENT_BLANK ?
+				"blank" : "doze");
+			flush_workqueue(core_data->ts_workqueue);
+			queue_work(core_data->ts_workqueue,
+				   &core_data->suspend_work);
 		}
 		break;
-
 	default:
-//		ts_info("DRM BLANK(%d) do not need process\n", *blank);
 		break;
 	}
-	return 0;
-}
-#endif*/
-
-#elif defined(CONFIG_FB)
-static void goodix_ts_resume_work(struct work_struct *work)
-{
-	struct goodix_ts_core *core_data =
-		container_of(work, struct goodix_ts_core, resume_work);
-	goodix_ts_resume(core_data);
 }
 
-static void goodix_ts_suspend_work(struct work_struct *work)
+static void goodix_ts_register_panel_notifier(struct goodix_ts_core *core_data)
 {
-	struct goodix_ts_core *core_data =
-		container_of(work, struct goodix_ts_core, suspend_work);
-	goodix_ts_suspend(core_data);
-}
-/**
- * goodix_ts_fb_notifier_callback - Framebuffer notifier callback
- * Called by kernel during framebuffer blanck/unblank phrase
- */
-static int goodix_ts_fb_notifier_callback(struct notifier_block *self,
-				unsigned long event, void *data)
-{
-	struct fb_event *evdata = data;
-	int *blank = NULL;
-	struct goodix_ts_core *core_data = container_of(self, struct goodix_ts_core, fb_notifier);
+	struct drm_panel *panel = goodix_get_panel();
+	void *cookie;
 
-	if (!(event == FB_EARLY_EVENT_BLANK || event == FB_EVENT_BLANK)) {
-		ts_info("event(%lu) do not need process\n", event);
-		return 0;
+	if (!panel) {
+		ts_err("no active panel, suspend/resume disabled");
+		return;
 	}
 
-	blank = evdata->data;
-	ts_info("FB event:%lu,blank:%d", event, *blank);
-	switch (*blank) {
-	case FB_BLANK_UNBLANK:
-		if (FB_EARLY_EVENT_BLANK == event) {
-			ts_info("resume: event = %lu, not care\n", event);
-		} else if (FB_EVENT_BLANK == event) {
-			queue_work(core_data->ts_workqueue, &core_data->resume_work);
-		}
-		break;
-
-	case FB_BLANK_POWERDOWN:
-		if (FB_EARLY_EVENT_BLANK == event) {
-			cancel_work_sync(&core_data->resume_work);
-			goodix_ts_suspend(core_data);
-		} else if (FB_EVENT_BLANK == event) {
-			ts_info("suspend: event = %lu, not care\n", event);
-		}
-		break;
-
-	default:
-		ts_info("FB BLANK(%d) do not need process\n", *blank);
-		break;
+	cookie = panel_event_notifier_register(PANEL_EVENT_NOTIFICATION_PRIMARY,
+			PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_TOUCH, panel,
+			&goodix_ts_panel_notifier_callback, core_data);
+	if (IS_ERR_OR_NULL(cookie)) {
+		ts_err("failed register panel event notifier");
+		return;
 	}
 
-	return 0;
+	core_data->notifier_cookie = cookie;
+	ts_info("success register panel event notifier");
 }
-
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-/**
- * goodix_ts_earlysuspend - Early suspend function
- * Called by kernel during system suspend phrase
- */
-static void goodix_ts_earlysuspend(struct early_suspend *h)
-{
-	struct goodix_ts_core *core_data =
-		container_of(h, struct goodix_ts_core,
-			 early_suspend);
-	goodix_ts_suspend(core_data);
-}
-/**
- * goodix_ts_lateresume - Late resume function
- * Called by kernel during system wakeup
- */
-static void goodix_ts_lateresume(struct early_suspend *h)
-{
-	struct goodix_ts_core *core_data =
-		container_of(h, struct goodix_ts_core,
-			 early_suspend);
-	goodix_ts_resume(core_data);
-}
-#endif
 
 #ifdef CONFIG_PM
 #if !defined(CONFIG_DRM) && !defined(CONFIG_HAS_EARLYSUSPEND)
@@ -2932,31 +2827,7 @@ int goodix_ts_stage2_init(struct goodix_ts_core *core_data)
 	}
 	ts_info("success register irq");
 
-#if defined(CONFIG_DRM)
-#if defined(CONFIG_WT_QGKI)
-	core_data->fb_notifier.notifier_call = goodix_ts_fb_notifier_callback;
-	if (drm_register_client(&core_data->fb_notifier)) {
-		ts_err("Failed to register fb notifier client:%d", r);
-	} else {
-		ts_info("success register fb notifier client");
-	}
-#endif
-	/*core_data->drm_notifier.notifier_call = drm_notifier_callback;
-	ret = drm_panel_notifier_register(active_panel, &core_data->drm_notifier);
-	if (active_panel && (ret < 0))
-		ts_err("register drm notifier failed");
-	ts_info("register drm_notifier success");*/
-#elif defined(CONFIG_FB)
-	core_data->fb_notifier.notifier_call = goodix_ts_fb_notifier_callback;
-	ret = fb_register_client(&core_data->fb_notifier);
-	if (ret)
-		ts_err("Failed to register fb notifier client:%d", r);
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-	core_data->early_suspend.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN + 1;
-	core_data->early_suspend.resume = goodix_ts_lateresume;
-	core_data->early_suspend.suspend = goodix_ts_earlysuspend;
-	register_early_suspend(&core_data->early_suspend);
-#endif
+	goodix_ts_register_panel_notifier(core_data);
 
 	/*create sysfs files*/
 	goodix_ts_sysfs_init(core_data);
@@ -3144,12 +3015,10 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	core_data->ts_notifier.notifier_call = goodix_generic_noti_callback;
 	goodix_ts_register_notifier(&core_data->ts_notifier);
 
-#if defined(CONFIG_DRM)
 	if (core_data->ts_workqueue) {
 		INIT_WORK(&core_data->resume_work, goodix_ts_resume_work);
 		INIT_WORK(&core_data->suspend_work, goodix_ts_suspend_work);
 	}
-#endif
 
 	core_data->initialized = 1;
 	goodix_modules.core_data = core_data;
@@ -3213,17 +3082,8 @@ static int goodix_ts_remove(struct platform_device *pdev)
 #endif
 	if (core_data->ts_workqueue)
 		destroy_workqueue(core_data->ts_workqueue);
-#ifdef CONFIG_WT_QGKI
-#if defined(CONFIG_DRM)
-	//if (active_panel)
-		//drm_panel_notifier_unregister(active_panel, &core_data->drm_notifier);
-	drm_unregister_client(&core_data->fb_notifier);
-#elif defined(CONFIG_FB)
-	fb_unregister_client(&core_data->fb_notifier);
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-	unregister_early_suspend(&core_data->early_suspend);
-#endif
-#endif
+	if (core_data->notifier_cookie)
+		panel_event_notifier_unregister(core_data->notifier_cookie);
 	core_data->initialized = 0;
 	core_module_prob_sate = CORE_MODULE_REMOVED;
 	if (atomic_read(&core_data->ts_esd.esd_on))

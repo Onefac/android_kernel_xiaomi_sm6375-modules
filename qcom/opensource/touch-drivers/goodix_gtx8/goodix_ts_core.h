@@ -43,14 +43,8 @@
 #include <linux/of_gpio.h>
 #include <linux/regulator/consumer.h>
 #endif
-#if defined(CONFIG_DRM)
 #include <drm/drm_panel.h>
-//#elif defined(CONFIG_FB)
 #include <linux/notifier.h>
-#include <linux/fb.h>
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-#include <linux/earlysuspend.h>
-#endif
 
 /*enable/disable 'grip area' feature*/
 #if defined(CONFIG_WT_QGKI)
@@ -484,8 +478,7 @@ struct goodix_ts_esd {
  * @suspended: suspend/resume flag
  * @ts_notifier: generic notifier
  * @ts_esd: esd protector structure
- * @fb_notifier: framebuffer notifier
- * @early_suspend: early suspend
+ * @notifier_cookie: panel event notifier cookie
  */
 struct goodix_ts_core {
 	int initialized;
@@ -550,13 +543,7 @@ struct goodix_ts_core {
 	struct work_struct resume_work;
 	struct work_struct suspend_work;
 	struct mutex call_back;
-#if defined(CONFIG_DRM)
-	struct notifier_block drm_notifier;
-//#elif defined(CONFIG_FB)
-	struct notifier_block fb_notifier;
-#elif defined(CONFIG_HAS_EARLYSUSPEND)
-	struct early_suspend early_suspend;
-#endif
+	void *notifier_cookie;
 	struct mutex work_stat;
 	atomic_t suspend_stat;
 };
@@ -847,9 +834,6 @@ int goodix_ts_irq_setup(struct goodix_ts_core *core_data);
 int goodix_ts_esd_init(struct goodix_ts_core *core);
 
 int goodix_ts_register_notifier(struct notifier_block *nb);
-
-int goodix_ts_fb_notifier_callback(struct notifier_block *self,
-			unsigned long event, void *data);
 
 void goodix_msg_printf(const char *fmt, ...);
 int goodix_bus_init(void);
