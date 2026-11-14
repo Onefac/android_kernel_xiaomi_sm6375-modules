@@ -1075,7 +1075,7 @@ static void goodix_ts_sysfs_exit(struct goodix_ts_core *core_data)
 static ssize_t gtp_sleep_read(struct file *file, char __user *buf,
 			size_t count, loff_t *pos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	u8 temp_buf[64] = {0};
 
 	snprintf(temp_buf, strlen(temp_buf), "%s\n", cd->sleep_enable);
@@ -1086,7 +1086,7 @@ static ssize_t gtp_sleep_read(struct file *file, char __user *buf,
 static ssize_t gtp_sleep_write(struct file *file, const char __user *buf,
 				size_t count, loff_t *ppos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	char temp_buf[64] = {0};
 
 	if (copy_from_user(temp_buf, buf, count)) {
@@ -1112,11 +1112,10 @@ static ssize_t gtp_sleep_write(struct file *file, const char __user *buf,
 
 }
 
-static const struct file_operations gtp_sleep_ops = {
-	.read = gtp_sleep_read,
-	.write = gtp_sleep_write,
-	.open  = simple_open,
-	.owner = THIS_MODULE,
+static const struct proc_ops gtp_sleep_ops = {
+	.proc_read = gtp_sleep_read,
+	.proc_write = gtp_sleep_write,
+	.proc_open = simple_open,
 };
 
 #define TOUCH_OS_LOCKDOWN	"lockdown_info"
@@ -1124,7 +1123,7 @@ static const struct file_operations gtp_sleep_ops = {
 static ssize_t goodix_lockdown_info_read(struct file *file, char __user *buf,
 			size_t count, loff_t *pos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	int cnt;
 #define TP_INFO_MAX_LENGTH 50
 	u8 temp_buf[TP_INFO_MAX_LENGTH];
@@ -1142,17 +1141,16 @@ static ssize_t goodix_lockdown_info_read(struct file *file, char __user *buf,
 	return simple_read_from_buffer(buf, count, pos, temp_buf, strlen(temp_buf));
 }
 
-static const struct file_operations goodix_lockdown_info_ops = {
-	.read = goodix_lockdown_info_read,
-	.open  = simple_open,
-	.owner = THIS_MODULE,
+static const struct proc_ops goodix_lockdown_info_ops = {
+	.proc_read = goodix_lockdown_info_read,
+	.proc_open = simple_open,
 };
 
 
 static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 			size_t count, loff_t *pos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	struct goodix_ts_version *fw_ver = &cd->ts_dev->chip_version;
 	struct goodix_ts_config *cfg = &cd->ts_dev->normal_cfg;
 	u8 temp_buf[100] = {0};
@@ -1167,10 +1165,9 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	return simple_read_from_buffer(buf, count, pos, temp_buf, strlen(temp_buf));
 }
 
-static const struct file_operations goodix_fw_version_info_ops = {
-	.read = goodix_fw_version_info_read,
-	.open  = simple_open,
-	.owner = THIS_MODULE,
+static const struct proc_ops goodix_fw_version_info_ops = {
+	.proc_read = goodix_fw_version_info_read,
+	.proc_open = simple_open,
 };
 
 #define TOUCH_PROC_DIR      "touchscreen"
@@ -1226,7 +1223,7 @@ static const struct file_operations gtp_selftest_ops = {
 static ssize_t gtp_gesture_read(struct file *file, char __user *buf,
 			size_t count, loff_t *pos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	u8 temp_buf[10] = {0};
 
 	snprintf(temp_buf, 10, "%d\n", cd->gesture_enable);
@@ -1237,7 +1234,7 @@ static ssize_t gtp_gesture_read(struct file *file, char __user *buf,
 static ssize_t gtp_gesture_write(struct file *file, const char __user *buf,
 			size_t count, loff_t *pos)
 {
-	struct goodix_ts_core *cd = PDE_DATA(file_inode(file));
+	struct goodix_ts_core *cd = pde_data(file_inode(file));
 	char temp_buf[5] = {0};
 	long temp_val;
 
@@ -1260,11 +1257,10 @@ static ssize_t gtp_gesture_write(struct file *file, const char __user *buf,
 	ts_info("gesture_enable:%d", cd->gesture_enable);
 	return count;
 }
-static const struct file_operations gtp_gesture_ops = {
-	.read = gtp_gesture_read,
-	.write = gtp_gesture_write,
-	.open  = simple_open,
-	.owner = THIS_MODULE,
+static const struct proc_ops gtp_gesture_ops = {
+	.proc_read = gtp_gesture_read,
+	.proc_write = gtp_gesture_write,
+	.proc_open = simple_open,
 };
 static ssize_t goodix_data_dump_read(struct file *file, char __user *buf,
 				size_t count, loff_t *pos)
