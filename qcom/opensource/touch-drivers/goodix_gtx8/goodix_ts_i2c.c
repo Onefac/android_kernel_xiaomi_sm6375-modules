@@ -25,7 +25,6 @@
 #include <linux/interrupt.h>
 #include "goodix_ts_core.h"
 #include "goodix_cfg_bin.h"
-#include <linux/hardware_info.h>
 #include <drm/drm_panel.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -1910,11 +1909,9 @@ err_pdev:
 	return r;
 }
 
-static int goodix_i2c_remove(struct i2c_client *client)
+static void goodix_i2c_remove(struct i2c_client *client)
 {
 	platform_device_unregister(goodix_pdev);
-
-	return 0;
 }
 
 #ifdef CONFIG_OF
