@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+ifeq ($(CONFIG_ARCH_BLAIR), y)
+include $(WLAN_PLATFORM_ROOT)/icnss2/blair_gki_defconfig
+endif
+
 ifeq ($(CONFIG_ARCH_PINEAPPLE), y)
 include $(WLAN_PLATFORM_ROOT)/icnss2/pineapple_gki_defconfig
 endif
