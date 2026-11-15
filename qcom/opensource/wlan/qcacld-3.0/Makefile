@@ -26,12 +26,19 @@ WLAN_CHIPSET := qca_cld3
 LOCAL_DEV_NAME := $(patsubst .%,%,\
 	$(lastword $(strip $(subst /, ,$(M)))))
 
+# Single chip build: plain wlan.ko, firmware files without chip prefix
+ifeq ($(LOCAL_DEV_NAME), wlan)
+KBUILD_EXTRA := \
+    CONFIG_IPA_OUT_OF_TREE=y \
+    WLAN_PROFILE=$(LOCAL_DEV_NAME)
+else
 KBUILD_EXTRA := \
     CONFIG_IPA_OUT_OF_TREE=y \
     WLAN_PROFILE=$(LOCAL_DEV_NAME) \
     DYNAMIC_SINGLE_CHIP=$(LOCAL_DEV_NAME) \
     MODNAME=$(WLAN_CHIPSET)_$(LOCAL_DEV_NAME) \
     DEVNAME=$(LOCAL_DEV_NAME)
+endif
 
 KBUILD_OPTIONS += \
     KBUILD_EXTRA_SYMBOLS=$(M)/../../../dataipa/drivers/platform/msm/Module.symvers \
