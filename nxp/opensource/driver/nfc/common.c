@@ -62,6 +62,10 @@ int nfc_parse_dt(struct device *dev, struct platform_configs *nfc_configs,
 		pr_err("NxpDrv: %s: ven gpio invalid %d\n", __func__, nfc_gpio->ven);
 		return nfc_gpio->ven;
 	}
+	/* some boards route VEN through a separate pin */
+	ret = of_get_named_gpio(np, DTS_PNVEN_GPIO_STR, 0);
+	if (gpio_is_valid(ret))
+		nfc_gpio->ven = ret;
 	/* some products like sn220 does not required fw dwl pin */
 	nfc_gpio->dwl_req = of_get_named_gpio(np, DTS_FWDN_GPIO_STR, 0);
         /* not returning failure for dwl gpio as it is optional for sn220 */
