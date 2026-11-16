@@ -6,6 +6,10 @@
 #include "fsm_public.h"
 #if defined(CONFIG_FSM_FIRMWARE)
 #include <linux/firmware.h>
+
+#ifndef FW_ACTION_HOTPLUG
+#define FW_ACTION_HOTPLUG 1
+#endif
 #include <linux/slab.h>
 
 static int g_fsm_fw_init = 0;

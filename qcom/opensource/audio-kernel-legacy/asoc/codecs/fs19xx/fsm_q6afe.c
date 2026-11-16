@@ -218,9 +218,9 @@ static int fsm_afe_map_rtac_block(struct rtac_cal_block_data *fsm_cal)
 	if (fsm_cal == NULL)
 		return -EINVAL;
 #ifdef FSM_PARAM_HDR_V3
-	if (fsm_cal->map_data.dma_buf == NULL) {
+	if (fsm_cal->map_data.mem_handle == NULL) {
 		fsm_cal->map_data.map_size = SZ_4K;
-		ret = msm_audio_ion_alloc(&(fsm_cal->map_data.dma_buf),
+		ret = msm_audio_ion_alloc(&(fsm_cal->map_data.mem_handle),
 				fsm_cal->map_data.map_size,
 				&(fsm_cal->cal_data.paddr), &len,
 				&(fsm_cal->cal_data.kvaddr));
