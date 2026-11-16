@@ -44,6 +44,18 @@ extern int smartpa_type;
 #define AW882XX_DRIVER_VERSION "v1.6.0"
 #define AW882XX_I2C_NAME "aw882xx_smartpa"
 
+/* SmartPA type read by the audio HAL to pick its mixer paths */
+enum {
+	SMARTPA_FS16XX,
+	SMARTPA_AW88261,
+	SMARTPA_TAS2558,
+	SMARTPA_FS1962,
+};
+
+static int smartpa_type = SMARTPA_FS1962;
+module_param(smartpa_type, int, 0444);
+MODULE_PARM_DESC(smartpa_type, "SmartPA type");
+
 #define AW_READ_CHIPID_RETRIES		5	/* 5 times */
 #define AW_READ_CHIPID_RETRY_DELAY	5	/* 5 ms */
 
@@ -2195,6 +2207,7 @@ static int aw882xx_i2c_probe(struct i2c_client *i2c,
 	}
 	if (aw882xx->chip_id == 0x2113) {
 		pr_info("%s audiock fsm detect device seccess\n",__func__);
+		smartpa_type = SMARTPA_AW88261;
 #ifdef CONFIG_WT_QGKI
 		smartpa_type =snd_soc_set_smartpa_type("aw882xx_i2c_probe",AW88261);
 #endif
