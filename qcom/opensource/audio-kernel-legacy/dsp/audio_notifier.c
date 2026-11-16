@@ -151,15 +151,6 @@ static void audio_notifier_init_service(int service)
 }
 #endif
 
-static bool audio_notifier_is_service_enabled(int service)
-{
-	int i;
-
-	for (i = 0; i < AUDIO_NOTIFIER_MAX_DOMAINS; i++)
-		if (service_data[service][i].state != NO_SERVICE)
-			return true;
-	return false;
-}
 
 static int audio_notifier_reg_service(int service, int domain)
 {
@@ -594,12 +585,12 @@ static int audio_notifier_subsys_init(void)
 static int audio_notifier_late_init(void)
 {
 	/*
-	 * If pdr registration failed, register clients on next service
-	 * Do in late init to ensure that SSR subsystem is initialized
+	 * Register clients that showed up before this probe (e.g. apr
+	 * probing first after both deferred on the remoteproc handle),
+	 * or on the next service if pdr registration failed.
 	 */
 	mutex_lock(&notifier_mutex);
-	if (!audio_notifier_is_service_enabled(AUDIO_NOTIFIER_PDR_SERVICE))
-		audio_notifier_reg_all_clients();
+	audio_notifier_reg_all_clients();
 
 	mutex_unlock(&notifier_mutex);
 	return 0;
