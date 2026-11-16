@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/delay.h>
-#include <linux/firmware.h>
-#include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
-#include <linux/i2c.h>
-#include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/pwm.h>
-#include <linux/string.h>
 #include <video/mipi_display.h>
 
 #include "dsi_panel.h"
 #include "dsi_ctrl_hw.h"
-#include "dsi_defs.h"
 #include "dsi_parser.h"
 #include "sde_dbg.h"
 #include "sde_dsc_helper.h"
@@ -44,8 +38,6 @@
 #define MIN_PREFILL_LINES      40
 #define RSCC_MODE_THRESHOLD_TIME_US 40
 #define DCS_COMMAND_THRESHOLD_TIME_US 40
-
-#define DSI_PANEL_I2C_MIN_CMD_SIZE 3 /* slave, delay, len */
 
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
@@ -209,7 +201,7 @@ static int dsi_panel_trigger_esd_attack_sub(int reset_gpio)
 		return -EINVAL;
 	}
 
-	gpio_set_value_cansleep(reset_gpio, 0);
+	gpio_set_value(reset_gpio, 0);
 
 	SDE_EVT32(SDE_EVTLOG_FUNC_CASE1);
 	DSI_INFO("GPIO pulled low to simulate ESD\n");
@@ -288,7 +280,7 @@ static int dsi_panel_reset(struct dsi_panel *panel)
 	}
 
 	for (i = 0; i < r_config->count; i++) {
-		gpio_set_value_cansleep(r_config->reset_gpio,
+		gpio_set_value(r_config->reset_gpio,
 			       r_config->sequence[i].level);
 
 
@@ -386,10 +378,10 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 
 error_disable_gpio:
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
-		gpio_set_value_cansleep(panel->reset_config.disp_en_gpio, 0);
+		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
 	if (gpio_is_valid(panel->bl_config.en_gpio))
-		gpio_set_value_cansleep(panel->bl_config.en_gpio, 0);
+		gpio_set_value(panel->bl_config.en_gpio, 0);
 
 	(void)dsi_panel_set_pinctrl_state(panel, false);
 
@@ -405,14 +397,14 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 	int rc = 0;
 
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
-		gpio_set_value_cansleep(panel->reset_config.disp_en_gpio, 0);
+		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
 					!panel->reset_gpio_always_on)
-		gpio_set_value_cansleep(panel->reset_config.reset_gpio, 0);
+		gpio_set_value(panel->reset_config.reset_gpio, 0);
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
-		gpio_set_value_cansleep(panel->reset_config.lcd_mode_sel_gpio, 0);
+		gpio_set_value(panel->reset_config.lcd_mode_sel_gpio, 0);
 
 	if (gpio_is_valid(panel->panel_test_gpio)) {
 		rc = gpio_direction_input(panel->panel_test_gpio);
@@ -678,7 +670,7 @@ static u32 dsi_panel_get_brightness(struct dsi_backlight_config *bl)
 	switch (bl->type) {
 	case DSI_BACKLIGHT_WLED:
 		/* Try to query the backlight level from the backlight device */
-		if (bd && bd->ops && bd->ops->get_brightness)
+		if (bd->ops && bd->ops->get_brightness)
 			cur_bl_level = bd->ops->get_brightness(bd);
 		break;
 	case DSI_BACKLIGHT_DCS:
@@ -955,7 +947,6 @@ static int dsi_panel_parse_pixel_format(struct dsi_host_common_cfg *host,
 	u32 bpp = 0;
 	enum dsi_pixel_format fmt;
 	const char *packing;
-	bool bpp_switch_enabled;
 
 	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bpp", &bpp);
 	if (rc) {
@@ -1000,10 +991,6 @@ static int dsi_panel_parse_pixel_format(struct dsi_host_common_cfg *host,
 	}
 
 	host->dst_format = fmt;
-
-	bpp_switch_enabled = utils->read_bool(utils->data, "qcom,mdss-dsi-bpp-switch");
-	host->bpp_switch_enabled = bpp_switch_enabled;
-
 	return rc;
 }
 
@@ -1899,7 +1886,6 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
-	"qcom,mdss-dsi-calibration-commands",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1928,7 +1914,6 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
-	"qcom,mdss-dsi-calibration-commands-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -1970,8 +1955,7 @@ int dsi_panel_create_cmd_packets(const char *data,
 		cmd[i].msg.type = data[0];
 		cmd[i].msg.channel = data[2];
 		cmd[i].msg.flags |= data[3];
-		/* Use the two MSBs of data[1] to specify the DSI ctrl index */
-		cmd[i].ctrl = data[1] >> 6;
+		cmd[i].ctrl = 0;
 		cmd[i].post_wait_ms = data[4];
 		cmd[i].msg.tx_len = ((data[5] << 8) | (data[6]));
 
@@ -2035,8 +2019,7 @@ int dsi_panel_alloc_cmd_packets(struct dsi_panel_cmd_set *cmd,
 	return 0;
 }
 
-static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel *panel,
-					struct dsi_panel_cmd_set *cmd,
+static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel_cmd_set *cmd,
 					enum dsi_cmd_set_type type,
 					struct dsi_parser_utils *utils)
 {
@@ -2046,16 +2029,8 @@ static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel *panel,
 	const char *state;
 	u32 packet_count = 0;
 
-	if ((type == DSI_CMD_SET_CALIBRATION_DATA) &&
-		panel->calib_data.data && panel->calib_data.len) {
-		// For calibration data, check if it exists as fw first.
-		DSI_INFO("%s using %s calibration data for %s\n", __func__,
-				panel->type, cmd_set_prop_map[type]);
-		data = panel->calib_data.data;
-		length = panel->calib_data.len;
-	} else {
-		data = utils->get_property(utils->data, cmd_set_prop_map[type], &length);
-	}
+	data = utils->get_property(utils->data, cmd_set_prop_map[type],
+			&length);
 	if (!data) {
 		DSI_DEBUG("%s commands not defined\n", cmd_set_prop_map[type]);
 		rc = -ENOTSUPP;
@@ -2071,7 +2046,7 @@ static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel *panel,
 		DSI_ERR("commands failed, rc=%d\n", rc);
 		goto error;
 	}
-	DSI_DEBUG("[%s] packet-count=%d, length=%d\n", cmd_set_prop_map[type],
+	DSI_DEBUG("[%s] packet-count=%d, %d\n", cmd_set_prop_map[type],
 		packet_count, length);
 
 	rc = dsi_panel_alloc_cmd_packets(cmd, packet_count);
@@ -2108,7 +2083,6 @@ error:
 }
 
 static int dsi_panel_parse_cmd_sets(
-		struct dsi_panel *panel,
 		struct dsi_display_mode_priv_info *priv_info,
 		struct dsi_parser_utils *utils)
 {
@@ -2133,7 +2107,7 @@ static int dsi_panel_parse_cmd_sets(
 					i, rc);
 			set->state = DSI_CMD_SET_STATE_LP;
 		} else {
-			rc = dsi_panel_parse_cmd_sets_sub(panel, set, i, utils);
+			rc = dsi_panel_parse_cmd_sets_sub(set, i, utils);
 			if (rc)
 				DSI_DEBUG("failed to parse set %d\n", i);
 		}
@@ -2243,9 +2217,6 @@ static int dsi_panel_parse_misc_features(struct dsi_panel *panel)
 
 	panel->reset_gpio_always_on = utils->read_bool(utils->data,
 			"qcom,platform-reset-gpio-always-on");
-
-	panel->calibration_enabled = utils->read_bool(utils->data,
-			"qcom,mdss-dsi-panel-calibration-enabled");
 
 	panel->spr_info.enable = false;
 	panel->spr_info.pack_type = MSM_DISPLAY_SPR_TYPE_MAX;
@@ -3170,7 +3141,6 @@ static int dsi_panel_parse_topology(
 		goto parse_fail;
 	}
 
-parse_done:
 	if (!(priv_info->dsc_enabled || priv_info->vdc_enabled) !=
 			!topology[top_sel].num_enc) {
 		DSI_ERR("topology and compression info mismatch dsc:%d vdc:%d num_enc:%d\n",
@@ -3189,6 +3159,7 @@ parse_done:
 		topology[top_sel].num_enc,
 		topology[top_sel].num_intf);
 
+parse_done:
 	memcpy(&priv_info->topology, &topology[top_sel],
 		sizeof(struct msm_display_topology));
 parse_fail:
@@ -3324,37 +3295,6 @@ static bool dsi_panel_parse_panel_mode_caps(struct dsi_display_mode *mode,
 	return true;
 };
 
-static int dsi_panel_parse_bpp_mode_caps(struct dsi_display_mode *mode,
-				struct dsi_parser_utils *utils)
-{
-	int rc = 0;
-	u32 bpp = 0;
-
-	if (!mode || !mode->priv_info) {
-		DSI_ERR("invalid arguments\n");
-		return -EINVAL;
-	}
-
-	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bpp-mode", &bpp);
-	if (rc) {
-		DSI_DEBUG("bpp mode not defined in timing node, setting default 24bpp\n");
-		mode->pixel_format_caps = DSI_PIXEL_FORMAT_RGB888;
-		return 0;
-	}
-
-	switch(bpp) {
-	case 30:
-		mode->pixel_format_caps = DSI_PIXEL_FORMAT_RGB101010;
-		break;
-	case 24:
-	default:
-		mode->pixel_format_caps = DSI_PIXEL_FORMAT_RGB888;
-		break;
-	}
-
-	return rc;
-};
-
 static int dsi_panel_parse_dms_info(struct dsi_panel *panel)
 {
 	int dms_enabled;
@@ -3460,7 +3400,7 @@ int dsi_panel_parse_esd_reg_read_configs(struct dsi_panel *panel)
 	if (!esd_config)
 		return -EINVAL;
 
-	dsi_panel_parse_cmd_sets_sub(panel, &esd_config->status_cmd,
+	dsi_panel_parse_cmd_sets_sub(&esd_config->status_cmd,
 				DSI_CMD_SET_PANEL_STATUS, utils);
 	if (!esd_config->status_cmd.count) {
 		DSI_ERR("panel status command parsing failed\n");
@@ -3593,8 +3533,6 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 				rc = -EINVAL;
 				goto error;
 			}
-		} else if (!strcmp(string, "esd_sw_sim_success")) {
-			esd_config->status_mode = ESD_MODE_SW_SIM_SUCCESS;
 		} else {
 			DSI_ERR("No valid panel-status-check-mode string\n");
 			rc = -EINVAL;
@@ -3618,8 +3556,6 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 		esd_mode = "bta_trigger";
 	} else if (panel->esd_config.status_mode ==  ESD_MODE_PANEL_TE) {
 		esd_mode = "te_check";
-	} else if (panel->esd_config.status_mode ==  ESD_MODE_SW_SIM_SUCCESS) {
-		esd_mode = "sim_success";
 	}
 
 	DSI_DEBUG("ESD enabled with mode: %s\n", esd_mode);
@@ -3681,339 +3617,6 @@ static void dsi_panel_setup_vm_ops(struct dsi_panel *panel, bool trusted_vm_env)
 	}
 }
 
-static int dsi_panel_parse_calib_data(struct dsi_panel *panel,
-			char *raw_calib_data_head, size_t data_size)
-{
-	int rc;
-	char *raw_calib_data = raw_calib_data_head;
-
-	if (!raw_calib_data || !data_size)
-		return -EINVAL;
-
-	// Each byte is represented by 2 hex and a space or endline
-	panel->calib_data.len = 0;
-	panel->calib_data.data = kvzalloc(data_size / 3 + 1, GFP_KERNEL);
-	if (!panel->calib_data.data) {
-		DSI_ERR("failed to allocated memory for display %s calibration data\n",
-				panel->type);
-		return -ENOMEM;
-	}
-
-	while (raw_calib_data && strlen(raw_calib_data)) {
-		int val;
-		char *token;
-
-		// Skip the rest of this line if '#' is encountered.
-		if (*raw_calib_data == '#') {
-			raw_calib_data = strchr(raw_calib_data, '\n');
-			if (raw_calib_data)
-				raw_calib_data++; // Move to the next character after '\n'
-			continue;
-		}
-
-		token = strsep(&raw_calib_data, "\n");
-		rc = kstrtoint(token, 16, &val);
-		if (rc) {
-			DSI_ERR("Error converting %s: %d, aborting calibration data\n",
-					rc, token);
-			kvfree(panel->calib_data.data);
-			panel->calib_data.data = NULL;
-			panel->calib_data.len = 0;
-			return rc;
-		}
-		panel->calib_data.data[panel->calib_data.len++] = (char)(val & 0xFF);
-	}
-	return 0;
-}
-
-static int dsi_panel_load_calib_data(struct dsi_panel *panel,
-			struct dsi_parser_utils *utils)
-{
-	const struct firmware *fw;
-	int ret;
-	char *raw_calib_data;
-	size_t fw_size;
-
-	if (!strcmp(panel->type, "primary"))
-		ret = firmware_request_nowarn(&fw, "dsi_calib_data", panel->parent);
-	else if (!strcmp(panel->type, "secondary"))
-		ret = firmware_request_nowarn(&fw, "dsi_calib_data_sec", panel->parent);
-	else
-		ret = -ENOENT;
-	if (ret)
-		return ret;
-
-	DSI_INFO("found calibration data for %s display, size: %llu\n",
-				panel->type, fw->size);
-	fw_size = fw->size;
-
-	raw_calib_data = kvzalloc(fw->size, GFP_KERNEL);
-	if (!raw_calib_data) {
-		DSI_ERR("failed to allocated memory for %s display calib data\n", panel->type);
-		return -ENOMEM;
-	}
-	memcpy(raw_calib_data, fw->data, fw->size);
-
-	ret = dsi_panel_parse_calib_data(panel, raw_calib_data, fw_size);
-	kvfree(raw_calib_data);
-	release_firmware(fw);
-	return ret;
-}
-
-static int dsi_panel_i2c_tx_cmd(struct dsi_panel *panel, u8 slave_addr, const u8 *buf, u32 len)
-{
-	struct dsi_panel_i2c_config *cfg;
-	struct i2c_msg msg;
-	int rc = 0;
-
-	if (!panel || !buf || !len || !slave_addr)
-		return -EINVAL;
-
-	cfg = &panel->i2c_config;
-	msg.addr = slave_addr;
-	msg.flags = 0;
-	msg.len = len;
-	msg.buf = (u8 *)buf;
-
-	if (cfg->left_adapter) {
-		rc = i2c_transfer(cfg->left_adapter, &msg, 1);
-		if (rc != 1) {
-			DSI_ERR("i2c transfer failed on left adapter: %d\n", rc);
-			return -EIO;
-		}
-	}
-
-	if (cfg->right_adapter) {
-		rc = i2c_transfer(cfg->right_adapter, &msg, 1);
-		if (rc != 1) {
-			DSI_ERR("i2c transfer failed on right adapter: %d\n", rc);
-			return -EIO;
-		}
-	}
-
-	return 0;
-}
-
-static int dsi_panel_i2c_get_cmd_count(const u8 *data, u32 nbytes, u32 *cnt)
-{
-	u32 count = 0;
-
-	if (!data || !nbytes || !cnt)
-		return -EINVAL;
-
-	while (nbytes >= DSI_PANEL_I2C_MIN_CMD_SIZE) {
-		u32 packet_length = DSI_PANEL_I2C_MIN_CMD_SIZE + data[2];
-
-		if (packet_length > nbytes) {
-			DSI_ERR("malformed i2c cmds: there are only %u bytes left\n", nbytes);
-			return -EINVAL;
-		}
-
-		nbytes -= packet_length;
-		data += packet_length;
-		count++;
-	}
-
-	*cnt = count;
-	return 0;
-}
-
-static int dsi_panel_i2c_create_cmd_set(const u8 *data, u32 nbytes,
-					u32 count, struct dsi_panel_i2c_cmd *cmds)
-{
-	u32 pos = 0;
-	u32 i;
-	int rc = 0;
-
-	if (!data || !nbytes || !cmds)
-		return -EINVAL;
-
-	for (i = 0; i < count; i++) {
-		u8 slave, delay, plen;
-		u8 *cmds_data;
-
-		if ((nbytes - pos) < DSI_PANEL_I2C_MIN_CMD_SIZE) {
-			DSI_ERR("malformed i2c cmds: short header at %u\n", pos);
-			goto error;
-		}
-
-		slave = data[pos++];
-		delay = data[pos++];
-		plen = data[pos++];
-
-		if ((nbytes - pos) < plen) {
-			DSI_ERR("malformed i2c cmd payload overruns at %u (len=%u)\n",
-				pos, plen);
-			rc = -EINVAL;
-			goto error;
-		}
-
-		cmds_data = kmemdup(&data[pos], plen, GFP_KERNEL);
-		if (!cmds_data) {
-			rc = -ENOMEM;
-			goto error;
-		}
-
-		cmds[i].slave_addr = slave;
-		cmds[i].post_wait_ms = delay;
-		cmds[i].len = plen;
-		cmds[i].data = cmds_data;
-
-		pos += plen;
-	}
-
-	return 0;
-
-error:
-	while (i--) {
-		kfree(cmds[i].data);
-		cmds[i].data = NULL;
-		cmds[i].len = 0;
-	}
-	return rc;
-}
-
-static void dsi_panel_i2c_free_config(struct dsi_panel *panel)
-{
-	u32 i;
-	struct dsi_panel_i2c_config *cfg;
-
-	if (!panel)
-		return;
-
-	cfg = &panel->i2c_config;
-
-	if (cfg->left_adapter) {
-		i2c_put_adapter(cfg->left_adapter);
-		cfg->left_adapter = NULL;
-	}
-
-	if (cfg->right_adapter) {
-		i2c_put_adapter(cfg->right_adapter);
-		cfg->right_adapter = NULL;
-	}
-
-	if (cfg->cmd_set.cmds) {
-		for (i = 0; i < cfg->cmd_set.count; i++) {
-			kfree(cfg->cmd_set.cmds[i].data);
-			cfg->cmd_set.cmds[i].data = NULL;
-			cfg->cmd_set.cmds[i].len = 0;
-		}
-		kfree(cfg->cmd_set.cmds);
-		cfg->cmd_set.cmds = NULL;
-		cfg->cmd_set.count = 0;
-	}
-
-	cfg->i2c_support = false;
-}
-
-static int dsi_panel_i2c_parse_config(struct dsi_panel *panel)
-{
-	struct dsi_panel_i2c_config *cfg;
-	struct device_node *np = NULL, *np_left = NULL, *np_right = NULL;
-	const u8 *data = NULL;
-	int nbytes = 0;
-	int rc = 0;
-	u32 ncmds = 0;
-
-	if (!panel || !panel->panel_of_node) {
-		DSI_ERR("invalid params\n");
-		return -EINVAL;
-	}
-
-	cfg = &panel->i2c_config;
-	np = panel->panel_of_node;
-
-	np_left = of_parse_phandle(np, "qcom,panel-i2c-left", 0);
-	np_right = of_parse_phandle(np, "qcom,panel-i2c-right", 0);
-
-	if (!np_left && !np_right) {
-		DSI_DEBUG("[%s] no panel i2c bus provided\n", panel->name);
-		return 0;
-	}
-
-	if (np_left) {
-		cfg->left_adapter = of_find_i2c_adapter_by_node(np_left);
-		of_node_put(np_left);
-	}
-
-	if (np_right) {
-		cfg->right_adapter = of_find_i2c_adapter_by_node(np_right);
-		of_node_put(np_right);
-	}
-
-	if (!cfg->left_adapter && !cfg->right_adapter) {
-		DSI_DEBUG("[%s] i2c adapter(s) not ready\n", panel->name);
-		rc = -EPROBE_DEFER;
-	}
-
-	data = of_get_property(np, "qcom,mdss-panel-i2c-on-command", &nbytes);
-	if (!data || !nbytes) {
-		rc = 0;
-		goto error;
-	}
-
-	rc = dsi_panel_i2c_get_cmd_count(data, (u32)nbytes, &ncmds);
-	if (rc) {
-		DSI_ERR("[%s] failed to get i2c cmd count, rc=%d\n", panel->name, rc);
-		goto error;
-	}
-
-	cfg->cmd_set.count = ncmds;
-	cfg->cmd_set.cmds = kcalloc(ncmds, sizeof(*cfg->cmd_set.cmds), GFP_KERNEL);
-	if (!cfg->cmd_set.cmds) {
-		rc = -ENOMEM;
-		goto error;
-	}
-
-	rc = dsi_panel_i2c_create_cmd_set(data, (u32)nbytes, ncmds, cfg->cmd_set.cmds);
-	if (rc) {
-		DSI_ERR("[%s] failed to create i2c cmd set, rc=%d\n", panel->name, rc);
-		goto error;
-	}
-
-	if (cfg->cmd_set.count)
-		cfg->i2c_support = true;
-
-	return 0;
-
-error:
-	dsi_panel_i2c_free_config(panel);
-	return rc;
-}
-
-static int dsi_panel_i2c_tx_cmd_set(struct dsi_panel *panel)
-{
-	struct dsi_panel_i2c_cmd_set *set;
-	u32 i;
-	int rc = 0;
-	struct dsi_panel_i2c_cmd *cmd;
-
-	if (!panel)
-		return -EINVAL;
-
-	set = &panel->i2c_config.cmd_set;
-
-	if (!panel->i2c_config.i2c_support || !set->count) {
-		DSI_DEBUG("[%s] No commands to be sent\n", panel->name);
-		return 0;
-	}
-
-	for (i = 0; i < set->count; i++) {
-		cmd = &set->cmds[i];
-		rc = dsi_panel_i2c_tx_cmd(panel, cmd->slave_addr, cmd->data, cmd->len);
-		if (rc) {
-			DSI_ERR("[%s] failed to send i2c cmd, rc=%d\n", panel->name, rc);
-			break;
-		}
-		if (cmd->post_wait_ms) {
-			usleep_range(cmd->post_wait_ms * 1000,
-				cmd->post_wait_ms * 1000 + 100);
-		}
-	}
-	return rc;
-}
-
 struct dsi_panel *dsi_panel_get(struct device *parent,
 				struct device_node *of_node,
 				struct device_node *parser_node,
@@ -4057,16 +3660,6 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		DSI_ERR("failed to parse host configuration, rc=%d\n",
 				rc);
 		goto error;
-	}
-
-	// We must get the calib data before parsing panel mode.
-	if (panel->calibration_enabled) {
-		rc = dsi_panel_load_calib_data(panel, utils);
-		if (rc)
-			DSI_WARN("not using calibration data for: %s display: %d\n",
-					panel->type, rc);
-		else
-			DSI_INFO("calibration data loaded for: %s display\n", panel->type);
 	}
 
 	rc = dsi_panel_parse_panel_mode(panel);
@@ -4142,12 +3735,6 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	if (rc) {
 		DSI_ERR("[%s] failed to get panel regulators, rc=%d\n",
 		       panel->name, rc);
-		goto error;
-	}
-
-	rc = dsi_panel_i2c_parse_config(panel);
-	if (rc) {
-		DSI_ERR("[%s] failed to parse i2c config, rc=%d\n", panel->name, rc);
 		goto error;
 	}
 
@@ -4386,8 +3973,16 @@ int dsi_panel_get_mode_count(struct dsi_panel *panel)
 	num_dfps_rates = !panel->dfps_caps.dfps_support ? 1 :
 					panel->dfps_caps.dfps_list_len;
 
-	/* Inflate num_of_modes by fps in dfps. */
+	/*
+	 * Inflate num_of_modes by fps in dfps.
+	 * Single command mode for video mode panels supporting
+	 * panel operating mode switch.
+	 */
 	num_video_modes = num_video_modes * num_dfps_rates;
+
+	if ((panel->panel_mode == DSI_OP_VIDEO_MODE) &&
+			(panel->panel_mode_switch_enabled))
+		num_cmd_modes  = 1;
 
 	panel->num_display_modes = num_video_modes + num_cmd_modes;
 
@@ -4490,7 +4085,7 @@ void dsi_panel_calc_dsi_transfer_time(struct dsi_host_common_cfg *config,
 					* timing->v_active));
 		/* calculate the actual bitclk needed to transfer the frame */
 		min_bitclk_hz = (total_active_pixels * (timing->refresh_rate) *
-				(mode->bpp));
+				(config->bpp));
 		do_div(min_bitclk_hz, config->num_data_lanes);
 	}
 
@@ -4567,7 +4162,7 @@ void dsi_panel_calc_dsi_transfer_time(struct dsi_host_common_cfg *config,
 	do_div(pclk_rate_hz, timing->dsi_transfer_time_us);
 
 	pixel_clk_khz = pclk_rate_hz * config->num_data_lanes;
-	do_div(pixel_clk_khz, mode->bpp);
+	do_div(pixel_clk_khz, config->bpp);
 	display_mode->pixel_clk_khz = pixel_clk_khz;
 
 	display_mode->pixel_clk_khz =  display_mode->pixel_clk_khz / 1000;
@@ -4630,17 +4225,6 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 			mode->panel_mode_caps = panel->panel_mode;
 		}
 
-		if (panel->host_config.bpp_switch_enabled) {
-			rc = dsi_panel_parse_bpp_mode_caps(mode, utils);
-			if (rc) {
-				DSI_ERR("failed to parse bpp mode caps, rc=%d\n", rc);
-				goto parse_fail;
-			}
-		} else {
-			mode->pixel_format_caps = panel->host_config.dst_format;
-		}
-		mode->bpp = dsi_pixel_format_to_bpp(mode->pixel_format_caps);
-
 		rc = utils->read_u32(utils->data, "cell-index", &mode->mode_idx);
 		if (rc)
 			mode->mode_idx = index;
@@ -4676,7 +4260,7 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 			goto parse_fail;
 		}
 
-		rc = dsi_panel_parse_cmd_sets(panel, prv_info, utils);
+		rc = dsi_panel_parse_cmd_sets(prv_info, utils);
 		if (rc) {
 			DSI_ERR("failed to parse command sets, rc=%d\n", rc);
 			goto parse_fail;
@@ -4929,27 +4513,11 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 		}
 	}
 
-	rc = dsi_panel_i2c_tx_cmd_set(panel);
-	if (rc) {
-		DSI_ERR("[%s] failed to send i2c cmds, rc=%d\n",
-			panel->name, rc);
-		goto error;
-	}
-
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_ON);
 	if (rc) {
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_PRE_ON cmds, rc=%d\n",
 		       panel->name, rc);
 		goto error;
-	}
-
-	if (panel->calibration_enabled) {
-		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_CALIBRATION_DATA);
-		if (rc) {
-			DSI_ERR("[%s] failed to send DSI_CMD_SET_CALIBRATION_DATA cmds, rc=%d\n",
-				panel->name, rc);
-			goto error;
-		}
 	}
 
 error:
@@ -5311,7 +4879,7 @@ int dsi_panel_pre_disable(struct dsi_panel *panel)
 	mutex_lock(&panel->panel_lock);
 
 	if (gpio_is_valid(panel->bl_config.en_gpio))
-		gpio_set_value_cansleep(panel->bl_config.en_gpio, 0);
+		gpio_set_value(panel->bl_config.en_gpio, 0);
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_OFF);
 	if (rc) {

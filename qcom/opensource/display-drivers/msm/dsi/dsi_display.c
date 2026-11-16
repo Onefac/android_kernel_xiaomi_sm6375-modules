@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -2840,7 +2840,7 @@ int dsi_display_phy_configure(void *priv, bool commit)
 	struct dsi_display *display = priv;
 	struct dsi_display_ctrl *m_ctrl;
 	struct dsi_pll_resource *pll_res;
-	struct link_clk_freq link_freq;
+	struct dsi_ctrl *ctrl;
 
 	if (!display) {
 		DSI_ERR("invalid arguments\n");
@@ -2862,15 +2862,9 @@ int dsi_display_phy_configure(void *priv, bool commit)
 		return -EINVAL;
 	}
 
-	rc = dsi_clk_get_link_frequencies(&link_freq, display->dsi_clk_handle,
-						display->clk_master_idx);
-	if (rc) {
-		DSI_ERR("Failed to get link frequencies\n");
-		return rc;
-	}
-
-	pll_res->byteclk_rate = link_freq.byte_clk_rate;
-	pll_res->pclk_rate = link_freq.pix_clk_rate;
+	ctrl = m_ctrl->ctrl;
+	pll_res->byteclk_rate = ctrl->clk_freq.byte_clk_rate;
+	pll_res->pclk_rate = ctrl->clk_freq.pix_clk_rate;
 
 	rc = dsi_phy_configure(m_ctrl->phy, commit);
 
@@ -3405,8 +3399,7 @@ static int dsi_host_detach(struct mipi_dsi_host *host,
 int dsi_host_transfer_sub(struct mipi_dsi_host *host, struct dsi_cmd_desc *cmd)
 {
 	struct dsi_display *display;
-	struct dsi_display_ctrl *ctrl;
-	int i, rc = 0;
+	int rc = 0;
 
 	if (!host || !cmd) {
 		DSI_ERR("Invalid params\n");
@@ -3421,16 +3414,6 @@ int dsi_host_transfer_sub(struct mipi_dsi_host *host, struct dsi_cmd_desc *cmd)
 	/* Avoid sending DCS commands when ESD recovery is pending */
 	if (atomic_read(&display->panel->esd_recovery_pending)) {
 		DSI_DEBUG("ESD recovery pending\n");
-		display_for_each_ctrl(i, display) {
-			ctrl = &display->ctrl[i];
-			if ((!ctrl) || (!ctrl->ctrl))
-				continue;
-			if ((ctrl->ctrl->pending_cmd_flags & DSI_CTRL_CMD_FETCH_MEMORY) &&
-				ctrl->ctrl->cmd_len != 0) {
-				dsi_ctrl_transfer_cleanup(ctrl->ctrl);
-				ctrl->ctrl->cmd_len = 0;
-			}
-		}
 		return 0;
 	}
 
@@ -3449,17 +3432,6 @@ int dsi_host_transfer_sub(struct mipi_dsi_host *host, struct dsi_cmd_desc *cmd)
 	}
 
 	dsi_display_set_cmd_tx_ctrl_flags(display, cmd);
-
-	/*
-	 * Wait until any previous broadcast commands with ASYNC waits have been scheduled
-	 * and completed on both controllers.
-	 */
-	display_for_each_ctrl(i, display) {
-		ctrl = &display->ctrl[i];
-		if ((ctrl->ctrl->pending_cmd_flags & DSI_CTRL_CMD_BROADCAST) &&
-			ctrl->ctrl->post_tx_queued)
-			dsi_ctrl_flush_cmd_dma_queue(ctrl->ctrl);
-	}
 
 	if (cmd->ctrl_flags & DSI_CTRL_CMD_BROADCAST) {
 		rc = dsi_display_broadcast_cmd(display, cmd);
@@ -4498,29 +4470,6 @@ void dsi_display_update_byte_intf_div(struct dsi_display *display)
 	config->byte_intf_clk_div = 2;
 }
 
-static int dsi_display_set_link_frequencies(struct dsi_display *display)
-{
-	int rc = 0, i = 0;
-
-	dsi_clk_acquire_mngr_lock(display->dsi_clk_handle);
-	display_for_each_ctrl(i, display) {
-		struct dsi_display_ctrl *ctrl = &display->ctrl[i];
-
-		rc = dsi_clk_set_link_frequencies(display->dsi_clk_handle,
-							ctrl->ctrl->clk_freq,
-							ctrl->ctrl->cell_index);
-		if (rc) {
-			DSI_ERR("Failed to update link frequencies of ctrl_%d, rc=%d\n",
-							ctrl->ctrl->cell_index, rc);
-			dsi_clk_release_mngr_lock(display->dsi_clk_handle);
-			return rc;
-		}
-	}
-	dsi_clk_release_mngr_lock(display->dsi_clk_handle);
-
-	return rc;
-}
-
 static int dsi_display_update_dsi_bitrate(struct dsi_display *display,
 					  u32 bit_clk_rate)
 {
@@ -4603,6 +4552,12 @@ static int dsi_display_update_dsi_bitrate(struct dsi_display *display,
 		ctrl->clk_freq.byte_clk_rate = byte_clk_rate;
 		ctrl->clk_freq.byte_intf_clk_rate = byte_intf_clk_rate;
 		ctrl->clk_freq.pix_clk_rate = pclk_rate;
+		rc = dsi_clk_set_link_frequencies(display->dsi_clk_handle,
+			ctrl->clk_freq, ctrl->cell_index);
+		if (rc) {
+			DSI_ERR("Failed to update link frequencies\n");
+			goto error;
+		}
 
 		ctrl->host_config.bit_clk_rate_hz = bit_clk_rate;
 error:
@@ -4611,12 +4566,6 @@ error:
 		/* TODO: recover ctrl->clk_freq in case of failure */
 		if (rc)
 			return rc;
-	}
-
-	rc = dsi_display_set_link_frequencies(display);
-	if (rc) {
-		DSI_ERR("Failed to set display link frequencies\n");
-		return rc;
 	}
 
 	return 0;
@@ -5273,15 +5222,6 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 		}
 	}
 
-	if (!(mode->dsi_mode_flags & (DSI_MODE_FLAG_SEAMLESS | DSI_MODE_FLAG_VRR |
-		       DSI_MODE_FLAG_DYN_CLK))) {
-		rc = dsi_display_set_link_frequencies(display);
-		if (rc) {
-			DSI_ERR("Failed to set display link frequencies\n");
-			goto error;
-		}
-	}
-
 	if ((mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
 			(display->panel->panel_mode == DSI_OP_CMD_MODE)) {
 		u64 cur_bitclk = display->panel->cur_mode->timing.clk_rate_hz;
@@ -5295,12 +5235,7 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 		dsi_display_validate_dms_fps(display->panel->cur_mode, mode);
 	}
 
-	if (priv_info->phy_timing_len &&
-		!atomic_read(&display->clkrate_change_pending)) {
-		/*
-		 * In case of clkrate change, the PHY timing update will happen
-		 * together with the clock update.
-		 */
+	if (priv_info->phy_timing_len) {
 		display_for_each_ctrl(i, display) {
 			ctrl = &display->ctrl[i];
 			 rc = dsi_phy_set_timing_params(ctrl->phy,
@@ -5431,22 +5366,6 @@ int dsi_display_cont_splash_config(void *dsi_display)
 	mutex_lock(&display->display_lock);
 
 	display->is_cont_splash_enabled = true;
-
-	/*
-	 * Vote on panel regulator is added to make sure panel regulators are ON
-	 * for cont-splash enabled usecase in case of hibernate exit.
-	 */
-	if (display->is_hibernate_splash_enabled) {
-		display->is_hibernate_exit = true;
-		rc = dsi_pwr_enable_regulator(&display->panel->power_info, true);
-		if (rc)
-			DSI_ERR("[%s] failed to disable vregs, rc=%d\n",
-					display->panel->name, rc);
-
-	}
-
-	if (!display->is_hibernate_splash_enabled)
-		display->is_hibernate_splash_enabled = true;
 
 	/* Update splash status for clock manager */
 	dsi_display_clk_mngr_update_splash_status(display->clk_mngr,
@@ -6853,7 +6772,6 @@ int dsi_display_get_info(struct drm_connector *connector,
 	info->has_qsync_min_fps_list = (display->panel->qsync_caps.qsync_min_fps_list_len > 0);
 	info->avr_step_fps = display->panel->avr_caps.avr_step_fps;
 	info->poms_align_vsync = display->panel->poms_align_vsync;
-	info->is_te_using_watchdog_timer = is_sim_panel(display);
 
 	switch (display->panel->panel_mode) {
 	case DSI_OP_VIDEO_MODE:
@@ -6867,6 +6785,7 @@ int dsi_display_get_info(struct drm_connector *connector,
 		info->capabilities |= MSM_DISPLAY_CAP_CMD_MODE;
 		if (display->panel->panel_mode_switch_enabled)
 			info->capabilities |= MSM_DISPLAY_CAP_VID_MODE;
+		info->is_te_using_watchdog_timer = is_sim_panel(display);
 		break;
 	default:
 		DSI_ERR("unknwown dsi panel mode %d\n",
@@ -7180,11 +7099,6 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 		/* Setup widebus support */
 		display_mode.priv_info->widebus_support = ctrl->ctrl->hw.widebus_support;
 
-		if (display->cmdline_timing == display_mode.mode_idx) {
-			topology_override = display->cmdline_topology;
-			is_preferred = true;
-		}
-
 		rc = dsi_panel_get_mode(display->panel, mode_idx,
 						&display_mode,
 						topology_override);
@@ -7195,6 +7109,11 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 			display_mode.priv_info = NULL;
 			rc = -EINVAL;
 			return rc;
+		}
+
+		if (display->cmdline_timing == display_mode.mode_idx) {
+			topology_override = display->cmdline_topology;
+			is_preferred = true;
 		}
 
 		support_cmd_mode = display_mode.panel_mode_caps & DSI_OP_CMD_MODE;
@@ -7322,10 +7241,7 @@ int dsi_display_get_modes_helper(struct dsi_display *display,
 
 			dsi_display_get_dfps_timing(display, sub_mode,
 					curr_refresh_rate);
-
-			/* Avoid override for first sub mode in POMS enabled video mode usecase */
-			if ((i != start) && support_cmd_mode && support_video_mode)
-				sub_mode->panel_mode_caps = DSI_OP_VIDEO_MODE;
+			sub_mode->panel_mode_caps = DSI_OP_VIDEO_MODE;
 		}
 		end = array_idx;
 
@@ -7538,13 +7454,6 @@ int dsi_display_update_transfer_time(void *display, u32 transfer_time)
 			return rc;
 		}
 	}
-
-	rc = dsi_display_set_link_frequencies(disp);
-	if (rc) {
-		DSI_ERR("Failed to set display link frequencies\n");
-		return rc;
-	}
-
 	atomic_set(&disp->clkrate_change_pending, 1);
 
 	return 0;
@@ -7621,10 +7530,6 @@ bool dsi_display_mode_match(const struct dsi_display_mode *mode1,
 			mode1->priv_info->dsc_enabled != mode2->priv_info->dsc_enabled)
 		return false;
 
-	if ((match_flags & DSI_MODE_MATCH_NONDSC_BPP_CONFIG) &&
-			mode1->pixel_format_caps != mode2->pixel_format_caps)
-		return false;
-
 	return true;
 }
 
@@ -7679,21 +7584,6 @@ int dsi_display_find_mode(struct dsi_display *display,
 			cmp->priv_info = priv_info;
 			cmp->priv_info->dsc_enabled = (sub_mode->dsc_mode ==
 				MSM_DISPLAY_DSC_MODE_ENABLED) ? true : false;
-		}
-
-		if (sub_mode) {
-			switch (sub_mode->pixel_format_mode) {
-			case MSM_DISPLAY_PIXEL_FORMAT_RGB888:
-				cmp->pixel_format_caps = DSI_PIXEL_FORMAT_RGB888;
-				match_flags |= DSI_MODE_MATCH_NONDSC_BPP_CONFIG;
-				break;
-			case MSM_DISPLAY_PIXEL_FORMAT_RGB101010:
-				cmp->pixel_format_caps = DSI_PIXEL_FORMAT_RGB101010;
-				match_flags |= DSI_MODE_MATCH_NONDSC_BPP_CONFIG;
-				break;
-			default:
-				break;
-			}
 		}
 
 		if (dsi_display_mode_match(cmp, m, match_flags)) {
@@ -7791,12 +7681,6 @@ int dsi_display_validate_mode_change(struct dsi_display *display,
 		SDE_EVT32(SDE_EVTLOG_FUNC_CASE3, cur_mode->timing.dsc_enabled,
 				adj_mode->timing.dsc_enabled);
 		DSI_DEBUG("DSC mode change detected\n");
-	} else if (cur_mode->pixel_format_caps !=  adj_mode->pixel_format_caps) {
-		adj_mode->dsi_mode_flags |= DSI_MODE_FLAG_NONDSC_BPP_SWITCH;
-		display->panel->host_config.dst_format = adj_mode->pixel_format_caps;
-		SDE_EVT32(SDE_EVTLOG_FUNC_CASE4, cur_mode->pixel_format_caps,
-				adj_mode->pixel_format_caps);
-		DSI_DEBUG("BPP mode change detected\n");
 	} else {
 		dyn_clk_caps = &(display->panel->dyn_clk_caps);
 		/* dfps and dynamic clock with const fps use case */
@@ -7806,7 +7690,7 @@ int dsi_display_validate_mode_change(struct dsi_display *display,
 				dyn_clk_caps->maintain_const_fps) {
 				DSI_DEBUG("Mode switch is seamless variable refresh\n");
 				adj_mode->dsi_mode_flags |= DSI_MODE_FLAG_VRR;
-				SDE_EVT32(SDE_EVTLOG_FUNC_CASE5,
+				SDE_EVT32(SDE_EVTLOG_FUNC_CASE4,
 					cur_mode->timing.refresh_rate,
 					adj_mode->timing.refresh_rate,
 					cur_mode->timing.h_front_porch,
@@ -7839,7 +7723,7 @@ int dsi_display_validate_mode_change(struct dsi_display *display,
 
 				adj_mode->dsi_mode_flags |=
 						DSI_MODE_FLAG_DYN_CLK;
-				SDE_EVT32(SDE_EVTLOG_FUNC_CASE6,
+				SDE_EVT32(SDE_EVTLOG_FUNC_CASE5,
 					cur_mode->pixel_clk_khz,
 					adj_mode->pixel_clk_khz);
 			}
@@ -7936,6 +7820,12 @@ int dsi_display_set_mode(struct dsi_display *display,
 			rc = -ENOMEM;
 			goto error;
 		}
+	}
+
+	rc = dsi_display_restore_bit_clk(display, &adj_mode);
+	if (rc) {
+		DSI_ERR("[%s] bit clk rate cannot be restored\n", display->name);
+		goto error;
 	}
 
 	rc = dsi_display_validate_mode_set(display, &adj_mode, flags);
@@ -8082,11 +7972,6 @@ static void dsi_display_handle_fifo_underflow(struct work_struct *work)
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);
 
 	mutex_unlock(&display->display_lock);
-
-	if (display->is_spurious_interrupt) {
-		dsi_display_report_dead(display);
-		display->is_spurious_interrupt = false;
-	}
 }
 
 static void dsi_display_handle_fifo_overflow(struct work_struct *work)
@@ -8168,11 +8053,6 @@ end:
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);
 
 	mutex_unlock(&display->display_lock);
-
-	if (display->is_spurious_interrupt) {
-		dsi_display_report_dead(display);
-		display->is_spurious_interrupt = false;
-	}
 }
 
 static void dsi_display_handle_lp_rx_timeout(struct work_struct *work)
@@ -8366,12 +8246,6 @@ int dsi_display_prepare(struct dsi_display *display)
 	if (!display->trusted_vm_env)
 		dsi_display_ctrl_isr_configure(display, true);
 
-	/* Unset DMS flag in case of hibernate exit */
-	if (display->is_hibernate_exit) {
-		mode->dsi_mode_flags &= ~DSI_MODE_FLAG_DMS;
-		display->is_hibernate_exit = false;
-	}
-
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
 		if (display->is_cont_splash_enabled &&
 		    display->config.panel_mode == DSI_OP_VIDEO_MODE) {
@@ -8563,7 +8437,6 @@ static int dsi_display_qsync(struct dsi_display *display, bool enable)
 	int rc = 0;
 
 	mutex_lock(&display->display_lock);
-	display->queue_cmd_waits = true;
 
 	display_for_each_ctrl(i, display) {
 		if (enable) {
@@ -8586,7 +8459,6 @@ static int dsi_display_qsync(struct dsi_display *display, bool enable)
 	}
 
 exit:
-	display->queue_cmd_waits = false;
 	SDE_EVT32(enable, display->panel->qsync_caps.qsync_min_fps, rc);
 	mutex_unlock(&display->display_lock);
 	return rc;
@@ -8653,11 +8525,8 @@ int dsi_display_pre_kickoff(struct drm_connector *connector,
 		struct dsi_display *display,
 		struct msm_display_kickoff_params *params)
 {
-	struct dsi_display_mode *mode;
 	int rc = 0, ret = 0;
 	int i;
-
-	mode = display->panel->cur_mode;
 
 	/* check and setup MISR */
 	if (display->misr_enable)
@@ -8684,24 +8553,6 @@ int dsi_display_pre_kickoff(struct drm_connector *connector,
 			ret = dsi_ctrl_wait_for_cmd_mode_mdp_idle(ctrl);
 			if (ret)
 				goto wait_failure;
-		}
-
-		if (mode->priv_info->phy_timing_len) {
-			display_for_each_ctrl(i, display) {
-				struct dsi_display_ctrl *ctrl;
-				bool commit_phy_timing = false;
-
-				if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS)
-					commit_phy_timing = true;
-
-				ctrl = &display->ctrl[i];
-				ret = dsi_phy_set_timing_params(ctrl->phy,
-						mode->priv_info->phy_timing_val,
-						mode->priv_info->phy_timing_len,
-						commit_phy_timing);
-				if (ret)
-					DSI_ERR("failed to add DSI PHY timing params\n");
-			}
 		}
 
 		/*
@@ -9244,16 +9095,6 @@ int dsi_display_unprepare(struct dsi_display *display)
 
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);
 	return rc;
-}
-
-void dsi_display_report_dead(struct dsi_display *display)
-{
-	struct sde_connector *c_conn = to_sde_connector(display->drm_conn);
-
-	/* disable work queue */
-	sde_connector_schedule_status_work(display->drm_conn, false);
-
-	sde_connector_report_panel_dead(c_conn, false);
 }
 
 void __init dsi_display_register(void)

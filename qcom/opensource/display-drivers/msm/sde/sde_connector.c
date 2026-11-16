@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -20,7 +20,6 @@
 #include "sde_crtc.h"
 #include "sde_rm.h"
 #include "sde_vm.h"
-#include "sde_hw_catalog.h"
 #include <drm/drm_probe_helper.h>
 #include <linux/version.h>
 
@@ -86,11 +85,6 @@ static const struct drm_prop_enum_list e_panel_mode[] = {
 	{MSM_DISPLAY_VIDEO_MODE, "video_mode"},
 	{MSM_DISPLAY_CMD_MODE, "command_mode"},
 	{MSM_DISPLAY_MODE_MAX, "none"},
-};
-static const struct drm_prop_enum_list e_bpp_mode[] = {
-	{MSM_DISPLAY_PIXEL_FORMAT_NONE, "none"},
-	{MSM_DISPLAY_PIXEL_FORMAT_RGB888, "dsi_24bpp"},
-	{MSM_DISPLAY_PIXEL_FORMAT_RGB101010, "dsi_30bpp"},
 };
 
 static void sde_dimming_bl_notify(struct sde_connector *conn, struct dsi_backlight_config *config)
@@ -183,14 +177,8 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		}
 		rc = c_conn->ops.set_backlight(&c_conn->base,
 				c_conn->display, bl_lvl);
-
-		if (!rc) {
+		if (!rc)
 			sde_dimming_bl_notify(c_conn, &display->panel->bl_config);
-			if (c_conn->base.state && c_conn->base.state->crtc) {
-				sde_crtc_backlight_notify(c_conn->base.state->crtc, brightness,
-					display->panel->bl_config.brightness_max_level);
-			}
-		}
 		c_conn->unset_bl_level = 0;
 	}
 
@@ -842,16 +830,8 @@ static int _sde_connector_update_bl_scale(struct sde_connector *c_conn)
 		bl_config->bl_level);
 	rc = c_conn->ops.set_backlight(&c_conn->base,
 			dsi_display, bl_config->bl_level);
-
-	if (!rc) {
+	if (!rc)
 		sde_dimming_bl_notify(c_conn, bl_config);
-		if (c_conn->base.state && c_conn->base.state->crtc) {
-			sde_crtc_backlight_notify(c_conn->base.state->crtc,
-				dsi_display->panel->bl_config.brightness,
-				dsi_display->panel->bl_config.brightness_max_level);
-		}
-	}
-
 	c_conn->unset_bl_level = 0;
 
 	return rc;
@@ -1182,7 +1162,7 @@ void sde_connector_helper_bridge_enable(struct drm_connector *connector)
 	 * So delay backlight update to these panels until the
 	 * first frame commit is received from the HW.
 	 */
-	if (!display->poms_pending && display->panel->bl_config.bl_update ==
+	if (display->panel->bl_config.bl_update ==
 				BL_UPDATE_DELAY_UNTIL_FIRST_FRAME)
 		sde_encoder_wait_for_event(c_conn->encoder,
 				MSM_ENC_TX_COMPLETE);
@@ -1857,14 +1837,8 @@ static int sde_connector_atomic_set_property(struct drm_connector *connector,
 		break;
 	case CONNECTOR_PROP_LP:
 		/* suspend case: clear stale MISR */
-		if (val == SDE_MODE_DPMS_OFF) {
+		if (val == SDE_MODE_DPMS_OFF)
 			memset(&c_conn->previous_misr_sign, 0, sizeof(struct sde_misr_sign));
-			/* reset backlight scale of LTM */
-			if (c_conn->bl_scale_sv != MAX_SV_BL_SCALE_LEVEL) {
-				c_conn->bl_scale_sv = MAX_SV_BL_SCALE_LEVEL;
-				c_conn->bl_scale_dirty = true;
-			}
-		}
 		break;
 	default:
 		break;
@@ -1935,26 +1909,6 @@ void sde_conn_timeline_status(struct drm_connector *conn)
 
 	c_conn = to_sde_connector(conn);
 	sde_fence_timeline_status(c_conn->retire_fence, &conn->base);
-}
-
-void sde_connector_fence_error_ctx_signal(struct drm_connector *conn, int input_fence_status,
-	bool is_vid)
-{
-	struct sde_connector *sde_conn;
-	struct sde_fence_context *ctx;
-	ktime_t time_stamp;
-
-	sde_conn = to_sde_connector(conn);
-	if (!sde_conn)
-		return;
-
-	ctx = sde_conn->retire_fence;
-	sde_fence_error_ctx_update(ctx, input_fence_status,
-		is_vid ? SET_ERROR_ONLY_VID : SET_ERROR_ONLY_CMD_RETIRE);
-	time_stamp = ktime_get();
-
-	sde_fence_signal(ctx, time_stamp, SDE_FENCE_SIGNAL, NULL);
-	sde_fence_error_ctx_update(ctx, 0, NO_ERROR);
 }
 
 void sde_connector_prepare_fence(struct drm_connector *connector)
@@ -2635,8 +2589,6 @@ static int sde_connector_fill_modes(struct drm_connector *connector,
 	mode_count = drm_helper_probe_single_connector_modes(connector,
 			max_width, max_height);
 
-	sde_conn->max_mode_width = sde_conn_get_max_mode_width(connector);
-
 	if (sde_conn->ops.set_allowed_mode_switch)
 		sde_conn->ops.set_allowed_mode_switch(connector,
 				sde_conn->display);
@@ -2791,7 +2743,7 @@ static int sde_connector_atomic_check(struct drm_connector *connector,
 	return 0;
 }
 
-void sde_connector_report_panel_dead(struct sde_connector *conn,
+static void _sde_connector_report_panel_dead(struct sde_connector *conn,
 	bool skip_pre_kickoff)
 {
 	struct drm_event event;
@@ -2872,7 +2824,7 @@ int sde_connector_esd_status(struct drm_connector *conn)
 	if (ret <= 0) {
 		/* cancel if any pending esd work */
 		sde_connector_schedule_status_work(conn, false);
-		sde_connector_report_panel_dead(sde_conn, true);
+		_sde_connector_report_panel_dead(sde_conn, true);
 		ret = -ETIMEDOUT;
 	} else {
 		SDE_DEBUG("Successfully received TE from panel\n");
@@ -2923,7 +2875,7 @@ static void sde_connector_check_status_work(struct work_struct *work)
 		return;
 	}
 
-	sde_connector_report_panel_dead(conn, false);
+	_sde_connector_report_panel_dead(conn, false);
 }
 
 static const struct drm_connector_helper_funcs sde_connector_helper_ops = {
@@ -3277,9 +3229,6 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 			(dsi_display->panel->panel_mode == DSI_OP_VIDEO_MODE) ? 0 : 1,
 			CONNECTOR_PROP_SET_PANEL_MODE);
 
-		msm_property_install_enum(&c_conn->property_info, "bpp_mode", 0,
-			0, e_bpp_mode, ARRAY_SIZE(e_bpp_mode), 0, CONNECTOR_PROP_BPP_MODE);
-
 		if (test_bit(SDE_FEATURE_DEMURA, sde_kms->catalog->features)) {
 			msm_property_install_blob(&c_conn->property_info,
 				"DEMURA_PANEL_ID", DRM_MODE_PROP_IMMUTABLE,
@@ -3418,8 +3367,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 	c_conn->base.polled = connector_poll;
 	c_conn->base.interlace_allowed = 0;
 	c_conn->base.doublescan_allowed = 0;
-
-	c_conn->capabilities = sde_kms->catalog->capabilities;
 
 	snprintf(c_conn->name,
 			SDE_CONNECTOR_NAME_SIZE,

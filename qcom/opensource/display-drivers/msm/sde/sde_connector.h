@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -568,7 +568,6 @@ struct sde_misr_sign {
  * @qsync_mode: Cached Qsync mode, 0=disabled, 1=continuous mode
  * @qsync_updated: Qsync settings were updated
  * @ept_fps: ept fps is updated, 0 means ept_fps is disabled
- * @capabilities: display capabilities of the hardware
  * @colorspace_updated: Colorspace property was updated
  * @last_cmd_tx_sts: status of the last command transfer
  * @hdr_capable: external hdr support present
@@ -578,7 +577,6 @@ struct sde_misr_sign {
  * @misr_event_notify_enabled: Flag to indicate if misr event notify is enabled or not
  * @previous_misr_sign: store previous misr signature
  * @hwfence_wb_retire_fences_enable: enable hw-fences for wb retire-fence
- * @max_mode_width: max width of all available modes
  */
 struct sde_connector {
 	struct drm_connector base;
@@ -646,8 +644,6 @@ struct sde_connector {
 	bool qsync_updated;
 	u32 ept_fps;
 
-	u32 capabilities;
-
 	bool colorspace_updated;
 
 	bool last_cmd_tx_sts;
@@ -661,8 +657,6 @@ struct sde_connector {
 	struct sde_misr_sign previous_misr_sign;
 
 	bool hwfence_wb_retire_fences_enable;
-
-	u32 max_mode_width;
 };
 
 /**
@@ -954,15 +948,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 		const struct sde_connector_ops *ops,
 		int connector_poll,
 		int connector_type);
-
-/**
- * sde_connector_fence_error_ctx_signal - sde fence error context update for retire fence
- * @conn: Pointer to drm connector object
- * @input_fence_status: input fence status, negative if input fence error
- * @is_vid：if encoder is video mode
- */
-void sde_connector_fence_error_ctx_signal(struct drm_connector *conn, int input_fence_status,
-		bool is_vid);
 
 /**
  * sde_connector_prepare_fence - prepare fence support for current commit
@@ -1388,12 +1373,5 @@ const char *sde_conn_get_topology_name(struct drm_connector *conn,
  * @Return: line insertion support status
  */
 bool sde_connector_is_line_insertion_supported(struct sde_connector *sde_conn);
-
-/*
- * sde_connector_report_panel_dead - report panel dead notification
- * @sde_conn:    Pointer to sde connector structure
- * @skip_pre_kickoff: boolean to skip pre kickoff
- */
-void sde_connector_report_panel_dead(struct sde_connector *conn, bool skip_pre_kickoff);
 
 #endif /* _SDE_CONNECTOR_H_ */
