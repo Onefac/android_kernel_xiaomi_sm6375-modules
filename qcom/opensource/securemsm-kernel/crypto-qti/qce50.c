@@ -3,7 +3,7 @@
  * QTI Crypto Engine driver.
  *
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #define pr_fmt(fmt) "QCE50: %s: " fmt, __func__
@@ -46,6 +46,7 @@
 #define CRYPTO_CORE_MAJOR_VER_NUM 0x05
 #define CRYPTO_CORE_MINOR_VER_NUM 0x03
 #define CRYPTO_CORE_STEP_VER_NUM 0x1
+#define MINOR_VERSION_TO_SUPPORT_STATUS6 0x07
 
 #define CRYPTO_REQ_USER_PAT 0xdead0000
 
@@ -181,6 +182,8 @@ struct qce_device {
 	bool no_clock_support;
 	bool kernel_pipes_support;
 	bool offload_pipes_support;
+	bool no_clock_gating;
+	bool is_STATUS6_register_supported;
 };
 
 static void print_notify_debug(struct sps_event_notify *notify);
@@ -208,8 +211,7 @@ static bool is_offload_op(int op)
 {
 	return (op == QCE_OFFLOAD_HLOS_HLOS || op == QCE_OFFLOAD_HLOS_HLOS_1 ||
 		op == QCE_OFFLOAD_CPB_HLOS || op == QCE_OFFLOAD_HLOS_CPB ||
-		op == QCE_OFFLOAD_HLOS_CPB_1 ||	op == QCE_OFFLOAD_HLOS_CPB_2 ||
-		op == QCE_OFFLOAD_HLOS_CPB_3 ||	op == QCE_OFFLOAD_HLOS_CPB_4);
+		op == QCE_OFFLOAD_HLOS_CPB_1);
 }
 
 static uint32_t qce_get_config_be(struct qce_device *pce_dev,
@@ -243,7 +245,8 @@ void qce_get_crypto_status(void *handle, struct qce_error *error)
 	status[2] = readl_relaxed(pce_dev->iobase + CRYPTO_STATUS3_REG);
 	status[3] = readl_relaxed(pce_dev->iobase + CRYPTO_STATUS4_REG);
 	status[4] = readl_relaxed(pce_dev->iobase + CRYPTO_STATUS5_REG);
-	status[5] = readl_relaxed(pce_dev->iobase + CRYPTO_STATUS6_REG);
+	if (pce_dev->is_STATUS6_register_supported)
+		status[5] = readl_relaxed(pce_dev->iobase + CRYPTO_STATUS6_REG);
 
 #ifdef QCE_DEBUG
 	dump_status_regs(status);
@@ -310,7 +313,14 @@ static int qce_crypto_config(struct qce_device *pce_dev,
 
 static void qce_enable_clock_gating(struct qce_device *pce_dev)
 {
-	/* This feature might cause some HW issues, noop till resolved. */
+	if (pce_dev->no_clock_gating) {
+		pr_info("Clock gating is either not supported or disabled.\n");
+		return;
+	}
+	if (pce_dev->ce_bam_info.major_version == 5 &&
+		pce_dev->ce_bam_info.minor_version >= 9) {
+		writel(CRYPTO_AUTO_SHUTDOWN_EN,	pce_dev->iobase + CRYPTO_PWR_CTRL);
+	}
 	return;
 }
 
@@ -392,6 +402,9 @@ static int qce_dma_map_sg(struct device *dev, struct scatterlist *sg, int nents,
 	int i;
 
 	for (i = 0; i < nents; ++i) {
+		/* sg maybe NULL that be referenced */
+		if (!sg)
+			return -EINVAL;
 		dma_map_sg(dev, sg, 1, direction);
 		sg = sg_next(sg);
 	}
@@ -405,6 +418,9 @@ static int qce_dma_unmap_sg(struct device *dev, struct scatterlist *sg,
 	int i;
 
 	for (i = 0; i < nents; ++i) {
+		/* sg maybe NULL that be referenced */
+		if (!sg)
+			return -EINVAL;
 		dma_unmap_sg(dev, sg, 1, direction);
 		sg = sg_next(sg);
 	}
@@ -455,6 +471,11 @@ static int _probe_ce_engine(struct qce_device *pce_dev)
 
 	pce_dev->ce_bam_info.minor_version = min_rev;
 	pce_dev->ce_bam_info.major_version = maj_rev;
+
+	if ((pce_dev->ce_bam_info.major_version == CRYPTO_CORE_MAJOR_VER_NUM
+		&& pce_dev->ce_bam_info.minor_version >= MINOR_VERSION_TO_SUPPORT_STATUS6) ||
+			 (pce_dev->ce_bam_info.major_version > CRYPTO_CORE_MAJOR_VER_NUM))
+		pce_dev->is_STATUS6_register_supported = true;
 
 	pce_dev->engines_avail = readl_relaxed(pce_dev->iobase +
 					CRYPTO_ENGINES_AVAIL);
@@ -2443,8 +2464,6 @@ int qce_manage_timeout(void *handle, int req_info)
 	if (_qce_unlock_other_pipes(pce_dev, req_info))
 		pr_err("%s: fail unlock other pipes\n", __func__);
 
-	qce_enable_clock_gating(pce_dev);
-
 	if (!atomic_read(&preq_info->in_use)) {
 		pr_err("request information %d already done\n", req_info);
 		return -ENXIO;
@@ -3371,7 +3390,7 @@ static int qce_sps_init(struct qce_device *pce_dev)
 			continue;
 		else if ((i > 0) && !(pce_dev->offload_pipes_support))
 			break;
-		if (pce_dev->ce_bam_info.pipe_pair_index[i] == -1)
+		if (!pce_dev->ce_bam_info.pipe_pair_index[i])
 			continue;
 		rc = qce_sps_init_ep_conn(pce_dev,
 			&pce_dev->ce_bam_info.producer[i], i, true);
@@ -3621,7 +3640,7 @@ static void qce_sps_exit(struct qce_device *pce_dev)
 			continue;
 		else if ((i > 0) && !(pce_dev->offload_pipes_support))
 			break;
-		if (pce_dev->ce_bam_info.pipe_pair_index[i] == -1)
+		if (!pce_dev->ce_bam_info.pipe_pair_index[i])
 			continue;
 		qce_sps_exit_ep_conn(pce_dev,
 				&pce_dev->ce_bam_info.consumer[i]);
@@ -3752,7 +3771,9 @@ static int _setup_cipher_aes_cmdlistptrs(struct qce_device *pdev, int cri_index,
 	qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_STATUS3_REG, 0, NULL);
 	qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_STATUS4_REG, 0, NULL);
 	qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_STATUS5_REG, 0, NULL);
-	qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_STATUS6_REG, 0, NULL);
+
+	if (pdev->is_STATUS6_register_supported)
+		qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_STATUS6_REG, 0, NULL);
 
 	qce_add_cmd_element(pdev, &ce_vaddr, CRYPTO_CONFIG_REG,
 			pdev->reg.crypto_cfg_be, &pcl_info->crypto_cfg);
@@ -5365,7 +5386,7 @@ static int _qce_suspend(void *handle)
 			continue;
 		else if ((i > 0) && !(pce_dev->offload_pipes_support))
 			break;
-		if (pce_dev->ce_bam_info.pipe_pair_index[i] == -1)
+		if (!pce_dev->ce_bam_info.pipe_pair_index[i])
 			continue;
 		sps_pipe_info = pce_dev->ce_bam_info.consumer[i].pipe;
 		sps_disconnect(sps_pipe_info);
@@ -5393,7 +5414,7 @@ static int _qce_resume(void *handle)
 			continue;
 		else if ((i > 0) && !(pce_dev->offload_pipes_support))
 			break;
-		if (pce_dev->ce_bam_info.pipe_pair_index[i] == -1)
+		if (!pce_dev->ce_bam_info.pipe_pair_index[i])
 			continue;
 		sps_pipe_info = pce_dev->ce_bam_info.consumer[i].pipe;
 		sps_connect_info = &pce_dev->ce_bam_info.consumer[i].connect;
@@ -6271,7 +6292,7 @@ static int __qce_get_device_tree_data(struct platform_device *pdev,
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_NONE])) {
 		pr_warn("Kernel pipes not supported.\n");
 		//Unused pipe, just as failsafe.
-		pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_NONE] = -1;
+		pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_NONE] = 2;
 		pce_dev->kernel_pipes_support = false;
 	}
 
@@ -6281,52 +6302,32 @@ static int __qce_get_device_tree_data(struct platform_device *pdev,
 		if (of_property_read_u32((&pdev->dev)->of_node,
 			"qcom,bam-pipe-offload-cpb-hlos",
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_CPB_HLOS])) {
-			pr_err("Fail to get bam-pipe-offload-cpb-hlos pipe pair info.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_CPB_HLOS] = -1;
+			pr_err("Fail to get bam offload cpb-hlos pipe pair info.\n");
+			return -EINVAL;
 		}
 
 		if (of_property_read_u32((&pdev->dev)->of_node,
 			"qcom,bam-pipe-offload-hlos-hlos",
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_HLOS])) {
-			pr_err("Fail to get bam-offload-hlos-hlos info.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_HLOS] = -1;
+			pr_err("Fail to get bam offload hlos-hlos info.\n");
+			return -EINVAL;
 		}
 		if (of_property_read_u32((&pdev->dev)->of_node,
 			"qcom,bam-pipe-offload-hlos-hlos-1",
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_HLOS_1])) {
 			pr_info("No bam offload hlos-hlos-1 info.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_HLOS_1] = -1;
 		}
 
 		if (of_property_read_u32((&pdev->dev)->of_node,
 			"qcom,bam-pipe-offload-hlos-cpb",
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB])) {
-			pr_warn("bam offload hlos-cpb pipe not supported.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB] = -1;
+			pr_err("Fail to get bam offload hlos-cpb info\n");
+			return -EINVAL;
 		}
 		if (of_property_read_u32((&pdev->dev)->of_node,
 			"qcom,bam-pipe-offload-hlos-cpb-1",
 		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_1])) {
-			pr_warn("bam offload hlos-cpb-1 pipe not supported.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_1] = -1;
-		}
-		if (of_property_read_u32((&pdev->dev)->of_node,
-			"qcom,bam-pipe-offload-hlos-cpb-2",
-		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_2])) {
-			pr_warn("bam offload hlos-cpb-2 pipe not supported.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_2] = -1;
-		}
-		if (of_property_read_u32((&pdev->dev)->of_node,
-			"qcom,bam-pipe-offload-hlos-cpb-3",
-		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_3])) {
-			pr_warn("bam offload hlos-cpb-3 pipe not supported.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_3] = -1;
-		}
-		if (of_property_read_u32((&pdev->dev)->of_node,
-			"qcom,bam-pipe-offload-hlos-cpb-4",
-		&pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_4])) {
-			pr_warn("bam offload hlos-cpb-4 pipe not supported.\n");
-			pce_dev->ce_bam_info.pipe_pair_index[QCE_OFFLOAD_HLOS_CPB_4] = -1;
+			pr_info("No bam offload hlos-cpb-1 info\n");
 		}
 	}
 
@@ -6360,6 +6361,9 @@ static int __qce_get_device_tree_data(struct platform_device *pdev,
 
 	pce_dev->no_clock_support = of_property_read_bool((&pdev->dev)->of_node,
 					"qcom,no-clock-support");
+
+	pce_dev->no_clock_gating = of_property_read_bool((&pdev->dev)->of_node,
+					"qcom,no-clk-gating");
 
 	for (i = 0; i < QCE_OFFLOAD_OPER_LAST; i++) {
 		/* Source/destination pipes for all usecases */
