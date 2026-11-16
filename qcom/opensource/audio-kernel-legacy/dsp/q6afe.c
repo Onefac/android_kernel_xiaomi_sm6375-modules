@@ -1085,6 +1085,17 @@ static bool afe_token_is_valid(uint32_t token)
 	return true;
 }
 
+#if defined(CONFIG_SND_SOC_FS19XX)
+#include "../asoc/codecs/fs19xx/fsm_q6afe.h"
+int32_t (*fsm_afe_callback)(int opcode, void *payload, int size);
+void fsm_afe_set_callback(int32_t (*callback_func)(
+		int opcode, void *payload, int size))
+{
+	fsm_afe_callback = callback_func;
+}
+EXPORT_SYMBOL(fsm_afe_set_callback);
+#endif
+
 static int32_t afe_callback(struct apr_client_data *data, void *priv)
 {
 	uint16_t i = 0;
@@ -1187,6 +1198,19 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 		}
 #endif
 
+#ifdef CONFIG_SND_SOC_FS19XX
+		if (payload[1] == AFE_MODULE_ID_FSADSP_RX
+				|| payload[1] == AFE_MODULE_ID_FSADSP_TX) {
+			fsm_afe_callback(data->opcode,
+				data->payload, data->payload_size);
+			atomic_set(&this_afe.state, 0);
+			if (afe_token_is_valid(data->token))
+				wake_up(&this_afe.wait[data->token]);
+			else 
+				return -EINVAL;
+			return 0;
+		}
+#endif
 		if (rtac_make_afe_callback(data->payload,
 					   data->payload_size))
 			return 0;
@@ -12041,6 +12065,109 @@ done:
 	return result;
 }
 
+#ifdef CONFIG_SND_SOC_FS19XX
+//\\ !!!TODO!!! //\\
+// if q6afe.c had defined q6afe_set_params/q6afe_get_params,
+// do not copy this part of #ifndef FSM_PARAM_HDR_V3 ... #endif below
+// just copy from line 429 to end
+// and open #define FSM_PARAM_HDR_V3 in fsm_q6afe.h
+
+static int q6afe_send_pkt_inband(struct fsm_afe *afe,
+		uint8_t *param, uint32_t param_size)
+{
+	u8 *packed_param_data = NULL;
+	int packed_data_size = 0;
+	int index;
+	int ret;
+
+	if (param_size >= APR_CHUNK_SIZE) {
+		pr_err("%s invalid param_size:%d\n", __func__, param_size);
+		return -EINVAL;
+	}
+	if (afe->op_set) {
+		index = afe_get_port_index(afe->port_id);
+		packed_data_size = sizeof(union param_hdrs) + param_size;
+		packed_param_data = kzalloc(packed_data_size, GFP_KERNEL);
+		if (packed_param_data == NULL)
+			return -ENOMEM;
+		ret = q6common_pack_pp_params(packed_param_data, &afe->param_hdr, param,
+						  &packed_data_size);
+		if (ret) {
+			pr_err("%s: Failed to pack data, error %d\n", __func__, ret);
+			kfree(packed_param_data);
+			return ret;
+		}
+		ret = q6afe_set_params(afe->port_id, index, NULL, packed_param_data,
+					   packed_data_size);
+		kfree(packed_param_data);
+	} else {
+		ret = q6afe_get_params(afe->port_id, NULL, &afe->param_hdr);
+	}
+	if (ret) {
+		pr_err("%s module:%x, %s param: %x failed\n", __func__, afe->module_id,
+				(afe->op_set ? "set" : "get"), afe->param_id);
+	}
+
+	return ret;
+}
+
+int q6afe_send_fsm_pkt(struct fsm_afe *afe, uint8_t *param, uint32_t param_size)
+{
+	struct rtac_cal_block_data *cal_block;
+	u8 *packed_param_data = NULL;
+	int packed_data_size = 0;
+	int index;
+	int ret;
+
+	if (afe == NULL || param == NULL || param_size == 0) {
+		pr_err("%s bad parameters\n", __func__);
+		return -EINVAL;
+	}
+	if (param_size < APR_CHUNK_SIZE) {
+		return q6afe_send_pkt_inband(afe, param, param_size);
+	}
+	if (afe->op_set) { // set params
+		index = afe_get_port_index(afe->port_id);
+		if (param_size <= (SZ_4K - sizeof(union param_hdrs))) {
+			cal_block = afe->cal_block;
+			if (cal_block == NULL) {
+				pr_err("%s cal block is null\n", __func__);
+				return -EINVAL;
+			}
+			packed_param_data = cal_block->cal_data.kvaddr;
+		} else {
+			pr_err("%s invalid param size:%d\n", __func__, param_size);
+			return -EINVAL;
+		}
+		ret = q6common_pack_pp_params(packed_param_data, &afe->param_hdr, param,
+						  &packed_data_size);
+		if (ret) {
+			pr_err("%s: Failed to pack data, error %d\n", __func__, ret);
+			return ret;
+		}
+		if (packed_data_size > cal_block->map_data.map_size) {
+			pr_err("%s: packed size:%d must less than map size: %d\n", __func__,
+					packed_data_size, cal_block->map_data.map_size);
+			return -EINVAL;
+		}
+		cal_block->cal_data.size = packed_data_size;
+		ret = q6afe_set_params(afe->port_id, index, &afe->mem_hdr,
+				NULL, packed_data_size);
+	} else { // get params
+		ret = q6afe_get_params(afe->port_id, &afe->mem_hdr, &afe->param_hdr);
+	}
+	if (ret) {
+		pr_err("%s module:%x, %s param: %x failed", __func__, afe->module_id,
+				(afe->op_set ? "set" : "get"), afe->param_id);
+	}
+
+	return ret;
+}
+EXPORT_SYMBOL(q6audio_get_port_id);
+EXPORT_SYMBOL(afe_map_rtac_block);
+EXPORT_SYMBOL(afe_unmap_rtac_block);
+EXPORT_SYMBOL(q6afe_send_fsm_pkt);
+#endif
 int afe_unmap_rtac_block(uint32_t *mem_map_handle)
 {
 	int result = 0;
