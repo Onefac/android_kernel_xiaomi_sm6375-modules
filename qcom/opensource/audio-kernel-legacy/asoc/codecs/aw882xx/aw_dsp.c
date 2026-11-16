@@ -1239,13 +1239,13 @@ void aw_device_parse_port_id_dt(struct aw_device *aw_dev)
 		g_tx_port_id = AW_TX_DEFAULT_PORT_ID;
 		aw_dev_info(aw_dev->dev, "read aw-tx-port-id failed,use default");
 	}
-	aw_dev_info(aw_dev->dev,"ZS g_tx_port_id :%d",&g_tx_port_id);
+	aw_dev_info(aw_dev->dev,"ZS g_tx_port_id :%d",g_tx_port_id);
 	ret = of_property_read_u32(aw_dev->dev->of_node, "aw-rx-port-id", &g_rx_port_id);
 	if (ret < 0) {
 		g_rx_port_id = AW_RX_DEFAULT_PORT_ID;
 		aw_dev_info(aw_dev->dev, "read aw-rx-port-id failed,use default");
 	}
-	aw_dev_info(aw_dev->dev,"ZS g_rx_port_id :%d",&g_rx_port_id);
+	aw_dev_info(aw_dev->dev,"ZS g_rx_port_id :%d",g_rx_port_id);
 	aw_set_port_id(g_tx_port_id, g_rx_port_id);
 	aw_dev_info(aw_dev->dev, "tx-port-id: 0x%x, rx-port-id: 0x%x",
 						g_tx_port_id, g_rx_port_id);
