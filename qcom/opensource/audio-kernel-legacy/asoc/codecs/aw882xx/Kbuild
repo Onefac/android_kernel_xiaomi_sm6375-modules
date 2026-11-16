@@ -14,6 +14,13 @@ ifeq ($(KERNEL_BUILD), 1)
 	AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio
 endif
 
+ifeq ($(KERNEL_BUILD), 0)
+	ifeq ($(CONFIG_ARCH_BLAIR), y)
+		include $(AUDIO_ROOT)/config/holiauto.conf
+		INCS    +=  -include $(AUDIO_ROOT)/config/holiautoconf.h
+	endif
+endif
+
 
 # As per target team, build is done as follows:
 # Defconfig : build with default flags
@@ -89,6 +96,3 @@ endif
 
 obj-$(CONFIG_SND_SOC_AW882XX) += aw882xx_dlkm.o
 aw882xx_dlkm-y := $(AW882XX_PA_OBJS)
-
-# inject some build related information
-DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"
