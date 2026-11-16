@@ -12112,8 +12112,7 @@ int aw_send_afe_tx_module_enable(void *buf, int size)
 	memcpy(&config, buf, size);
 
 	if (afe_spk_prot_prepare(port_id, 0,
-		AFE_PARAM_ID_AWDSP_TX_SET_ENABLE, &config,
-		sizeof(union afe_spkr_prot_config))) {
+		AFE_PARAM_ID_AWDSP_TX_SET_ENABLE, &config, size)) {
 		pr_err("%s: set bypass failed \n", __func__);
 		return -EINVAL;
 	}
