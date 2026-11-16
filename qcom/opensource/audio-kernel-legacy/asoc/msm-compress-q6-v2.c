@@ -776,7 +776,7 @@ static void compr_event_handler(uint32_t opcode,
 				prtd->last_buffer = 0;
 			if (atomic_read(&prtd->drain)) {
 				if (bytes_available > 0) {
-					pr_debug("%s: send %d partial bytes at the end",
+					pr_debug("%s: send %llu partial bytes at the end",
 						   __func__, bytes_available);
 					atomic_set(&prtd->xrun, 0);
 					prtd->last_buffer = 1;
