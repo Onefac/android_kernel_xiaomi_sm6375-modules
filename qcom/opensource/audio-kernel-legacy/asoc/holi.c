@@ -755,7 +755,6 @@ static const unsigned int audio_core_list[] = {1, 2};
 static cpumask_t audio_cpu_map = CPU_MASK_NONE;
 static struct dev_pm_qos_request *msm_audio_req = NULL;
 static unsigned int qos_client_active_cnt = 0;
-static struct dev_pm_qos_request latency_pm_qos_req; /* pm_qos request */
 
 static void msm_audio_add_qos_request(void)
 {
@@ -4348,8 +4347,8 @@ err:
 
 static int msm_fe_qos_prepare(struct snd_pcm_substream *substream)
 {
-	if (dev_pm_qos_request_active(&latency_pm_qos_req))
-		dev_pm_qos_remove_request(&latency_pm_qos_req);
+	if (cpu_latency_qos_request_active(&substream->latency_pm_qos_req))
+		cpu_latency_qos_remove_request(&substream->latency_pm_qos_req);
 
 	qos_client_active_cnt++;
 	if (qos_client_active_cnt == 1)
