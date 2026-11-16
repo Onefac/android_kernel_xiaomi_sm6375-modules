@@ -1,0 +1,1 @@
+obj-y := ipc/ dsp/ soc/ asoc/ asoc/codecs/bolero/ asoc/codecs/wcd937x/ asoc/codecs/wcd938x/
