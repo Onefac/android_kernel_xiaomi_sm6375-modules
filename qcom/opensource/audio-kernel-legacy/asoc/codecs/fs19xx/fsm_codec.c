@@ -391,7 +391,7 @@ static struct snd_soc_dai_driver fsm_aif_dai[] = {
 		},
 #endif
 		.ops = &fsm_aif_dai_ops,
-		.symmetric_rates = 1,
+		.symmetric_rate = 1,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3,14,0)
 		//.symmetric_channels = 1,
 		//.symmetric_samplebits = 1,
