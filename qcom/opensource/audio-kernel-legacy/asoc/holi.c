@@ -5931,6 +5931,54 @@ static struct snd_soc_dai_link msm_va_cdc_dma_be_dai_links[] = {
 	},
 };
 
+#ifdef CONFIG_SND_SOC_FS19XX
+#include "codecs/fs19xx/fsm_public.h"
+
+static struct snd_soc_dai_link_component sec_mi2s_fsm_codec[] = {
+	{
+		.name = "fs19xx.3-0036",
+		.of_node = NULL,
+		.dai_name = "fs19xx-aif"
+	},
+};
+
+static int fsm_update_dai_links(struct snd_soc_dai_link *dailink,
+				int count)
+{
+
+	fsm_config_t *cfg = fsm_get_config();
+	int i;
+	pr_info("%s() zs_start",__func__);
+	if (!dailink || !cfg || cfg->dev_count <= 0) {
+		pr_info("%s(): not have foursemi device", __func__);
+		return 0;
+	}
+
+	for (i = 0; i < count; i++) {
+		// TODO:
+		// 1. make sure it had qcom,mi2s-audio-intf; in dts sound card;
+		// 2. make sure be dai have special mi2s rx&tx, fe dai has tx hostless
+		// 3. replace be_id and cpu_dai_name below for customize
+    if (((MSM_BACKEND_DAI_SECONDARY_MI2S_RX == dailink[i].id)
+        && !strcmp(dailink[i].name, LPASS_BE_SEC_MI2S_RX))
+        || ((MSM_BACKEND_DAI_SECONDARY_MI2S_TX  == dailink[i].id)
+        && !strcmp(dailink[i].name, LPASS_BE_SEC_MI2S_TX))) {
+			pr_info("%s(): update:%s", __func__, dailink[i].name);
+			//dailink[i].codecs = NULL; // clear codecs config
+			//dailink[i].num_codecs = 0; // clear codecs config
+			dailink[i].codecs = sec_mi2s_fsm_codec;
+			dailink[i].num_codecs = ARRAY_SIZE(sec_mi2s_fsm_codec);
+			dailink[i].codecs->dai_name = cfg->codec_dai_name[0];
+			dailink[i].codecs->name = cfg->codec_name[0];
+			
+		}
+	}
+
+	return 0;
+}
+#else
+#define fsm_update_dai_links(...)
+#endif
 static struct snd_soc_dai_link msm_afe_rxtx_lb_be_dai_link[] = {
 	{
 		.name = LPASS_BE_AFE_LOOPBACK_TX,
@@ -6322,6 +6370,8 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 		total_links = len_2;
 	}
 
+	fsm_update_dai_links(dailink, total_links);
+	
 	if (card) {
 		card->dai_link = dailink;
 		card->num_links = total_links;
