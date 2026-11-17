@@ -1,1 +1,1 @@
-obj-y := ipc/ dsp/ soc/ asoc/ asoc/codecs/bolero/ asoc/codecs/wcd937x/ asoc/codecs/wcd938x/ asoc/codecs/aw882xx/ asoc/codecs/fs19xx/
+obj-y := ipc/ dsp/ soc/ asoc/ asoc/codecs/bolero/ asoc/codecs/wcd937x/ asoc/codecs/wcd938x/ asoc/codecs/aw882xx/ asoc/codecs/fs19xx/ asoc/codecs/sia81xx/
