@@ -1886,6 +1886,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+	"qcom,mdss-dsi-dispparam-bc-120hz-command",
+	"qcom,mdss-dsi-dispparam-bc-60hz-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1914,6 +1916,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+	"qcom,mdss-dsi-dispparam-bc-120hz-command-state",
+	"qcom,mdss-dsi-dispparam-bc-60hz-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -4839,10 +4843,31 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = true;
+	panel->bc_refresh_rate = 0;
 
 error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
+}
+
+/* Some panels need their compensation switched along with the DFPS rate */
+void dsi_panel_update_bc(struct dsi_panel *panel)
+{
+	u32 fps;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || !panel->cur_mode)
+		goto unlock;
+
+	fps = panel->cur_mode->timing.refresh_rate;
+	if (fps == panel->bc_refresh_rate)
+		goto unlock;
+
+	if (!dsi_panel_tx_cmd_set(panel, fps == 120 ?
+			DSI_CMD_SET_BC_120HZ : DSI_CMD_SET_BC_60HZ))
+		panel->bc_refresh_rate = fps;
+unlock:
+	mutex_unlock(&panel->panel_lock);
 }
 
 int dsi_panel_post_enable(struct dsi_panel *panel)

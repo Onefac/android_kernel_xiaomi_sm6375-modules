@@ -268,6 +268,8 @@ enum dsi_dyn_clk_feature_type {
  * @DSI_CMD_SET_POST_TIMING_SWITCH:        Post timing switch
  * @DSI_CMD_SET_QSYNC_ON                   Enable qsync mode
  * @DSI_CMD_SET_QSYNC_OFF                  Disable qsync mode
+ * @DSI_CMD_SET_BC_120HZ                   Panel compensation for 120 Hz
+ * @DSI_CMD_SET_BC_60HZ                    Panel compensation for 60 Hz
  * @DSI_CMD_SET_MAX
  */
 enum dsi_cmd_set_type {
@@ -296,6 +298,8 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_POST_TIMING_SWITCH,
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
+	DSI_CMD_SET_BC_120HZ,
+	DSI_CMD_SET_BC_60HZ,
 	DSI_CMD_SET_MAX
 };
 
