@@ -1014,6 +1014,17 @@ static int fts_input_get_report_touch(struct fts_ts_data *ts_data, u8 *touch_buf
 #if FTS_REPORT_PRESSURE_EN
         FTS_ERROR("high solution project doesn't support pressure property");
 #endif
+#elif (FTS_CHIP_TYPE == _FT3519T)
+        /* FT3519T firmware packs 3 sub-pixel bits per axis in E_XH and PRE */
+        events[i].x = ((touch_buf[FTS_TOUCH_OFF_E_XH + base] & 0x0F) << 11) \
+                      + ((touch_buf[FTS_TOUCH_OFF_XL + base] & 0xFF) << 3) \
+                      + ((touch_buf[FTS_TOUCH_OFF_PRE + base] & 0xC0) >> 5) \
+                      + ((touch_buf[FTS_TOUCH_OFF_E_XH + base] & 0x20) >> 5);
+        events[i].y = ((touch_buf[FTS_TOUCH_OFF_ID_YH + base] & 0x0F) << 11) \
+                      + ((touch_buf[FTS_TOUCH_OFF_YL + base] & 0xFF) << 3) \
+                      + ((touch_buf[FTS_TOUCH_OFF_PRE + base] & 0x30) >> 3) \
+                      + ((touch_buf[FTS_TOUCH_OFF_E_XH + base] & 0x10) >> 4);
+        events[i].p =  touch_buf[FTS_TOUCH_OFF_PRE + base] & 0x0F;
 #else
         events[i].x = ((touch_buf[FTS_TOUCH_OFF_E_XH + base] & 0x0F) << 8) \
                       + (touch_buf[FTS_TOUCH_OFF_XL + base] & 0xFF);
@@ -1562,7 +1573,12 @@ static int fts_buffer_init(struct fts_ts_data *ts_data)
     if (ts_data->bus_type == BUS_TYPE_SPI)
         ts_data->touch_size = FTS_TOUCH_DATA_LEN_V2;
     else if (ts_data->bus_type == BUS_TYPE_I2C)
+#if (FTS_CHIP_TYPE == _FT3519T)
+        /* FT3519T only releases a frame once the whole report is read */
+        ts_data->touch_size = FTS_TOUCH_DATA_LEN;
+#else
         ts_data->touch_size = FTS_SIZE_DEFAULT_V2;
+#endif
     else FTS_ERROR("unknown bus type:%d", ts_data->bus_type);
 
     ts_data->touch_analysis_support = 0;
