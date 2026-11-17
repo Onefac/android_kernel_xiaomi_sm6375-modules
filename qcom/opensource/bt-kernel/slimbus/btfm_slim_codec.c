@@ -23,6 +23,8 @@
 #include "btfm_slim.h"
 
 static int bt_soc_enable_status;
+/* DAIs whose channel was opened from hw_params */
+static unsigned long btfm_opened_dais;
 int btfm_feedback_ch_setting;
 
 static int btfm_slim_codec_write(struct snd_soc_component *codec,
@@ -152,15 +154,20 @@ static void btfm_slim_dai_shutdown(struct snd_pcm_substream *substream,
 		return;
 	}
 
+	clear_bit(dai->id, &btfm_opened_dais);
 	btfm_slim_disable_ch(btfmslim, ch, rxport, nchan);
 	btfm_slim_hw_deinit(btfmslim);
 }
+
+static int btfm_slim_dai_prepare(struct snd_pcm_substream *substream,
+	struct snd_soc_dai *dai);
 
 static int btfm_slim_dai_hw_params(struct snd_pcm_substream *substream,
 			    struct snd_pcm_hw_params *params,
 			    struct snd_soc_dai *dai)
 {
 	struct btfmslim *btfmslim;
+	int ret;
 
 	btfmslim = snd_soc_component_get_drvdata(dai->component);
 	btfmslim->bps = params_width(params);
@@ -169,7 +176,15 @@ static int btfm_slim_dai_hw_params(struct snd_pcm_substream *substream,
 	BTFMSLIM_DBG("dai->name = %s DAI-ID %x rate %d bps %d num_ch %d",
 		dai->name, dai->id, params_rate(params), params_width(params),
 		params_channels(params));
-	return 0;
+
+	/* Open the channel before the CPU DAI prepare starts the AFE port */
+	if (test_bit(dai->id, &btfm_opened_dais))
+		return 0;
+	dai->rate = params_rate(params);
+	ret = btfm_slim_dai_prepare(substream, dai);
+	if (!ret)
+		set_bit(dai->id, &btfm_opened_dais);
+	return ret;
 }
 
 static int btfm_slim_dai_prepare(struct snd_pcm_substream *substream,
@@ -182,6 +197,8 @@ static int btfm_slim_dai_prepare(struct snd_pcm_substream *substream,
 	struct btfmslim *btfmslim;
 
 	btfmslim = snd_soc_component_get_drvdata(dai->component);
+	if (test_bit(dai->id, &btfm_opened_dais))
+		return 0;
 	btfmslim->direction = substream->stream;
 	bt_soc_enable_status = 0;
 	BTFMSLIM_INFO("dai->name: %s, dai->id: %d, dai->rate: %d direction: %d", dai->name,
