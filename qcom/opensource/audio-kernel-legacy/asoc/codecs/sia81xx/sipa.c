@@ -1545,7 +1545,6 @@ static ssize_t sipa_cmd_store(
 	{
 
 		struct file *file;
-		mm_segment_t fs;
 		//loff_t pos = 0;
 		//int ret = 0;
 		char *path = strsep(&cur, split_symb);
@@ -1566,21 +1565,15 @@ static ssize_t sipa_cmd_store(
 				int val = simple_strtoul(cmd, &after, 10);
 				pr_err("[  err][%s] %s: val: %d \r\n", LOG_FLAG, __func__, val);
 				if (0 == val) {
-					fs = get_fs();
-					set_fs(KERNEL_DS);
 
 					//ret = kernel_write(file, (const char __user *)test_write_file_buf,
 						//sizeof(test_write_file_buf), &pos);
 
-					set_fs(fs);
 				} else if (1 == val) {
-					fs = get_fs();
-					set_fs(KERNEL_DS);
 
 					//ret = kernel_write(file, (const char *)test_write_file_buf,
 						//sizeof(test_write_file_buf), &pos);
 
-					set_fs(fs);
 				} else if (2 == val) {
 					//ret = kernel_write(file, (const char __user *)test_write_file_buf,
 						//sizeof(test_write_file_buf), &pos);
@@ -2549,17 +2542,16 @@ int sipa_i2c_probe(
 	return 0;
 }
 
-int sipa_i2c_remove(
+void sipa_i2c_remove(
 	struct i2c_client *client)
 {
-	int ret = 0;
 	sipa_dev_t *si_pa = NULL;
 
 	pr_info("[ info][%s] %s: remove \r\n", LOG_FLAG, __func__);
 
 	si_pa = (sipa_dev_t *)dev_get_drvdata(&client->dev);
 	if (NULL == si_pa)
-		return 0;
+		return;
 
 	cancel_delayed_work_sync(&si_pa->interrupt_work);
 	// cancel_delayed_work_sync(&si_pa->monitor_work);
@@ -2571,7 +2563,6 @@ int sipa_i2c_remove(
 
 	put_sipa_dev(si_pa);
 
-	return ret;
 }
 
 #ifndef PLATFORM_TYPE_MTK

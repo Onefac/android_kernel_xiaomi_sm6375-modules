@@ -109,16 +109,6 @@ extern int apr_send_pkt(
 	void *handle,
 	uint32_t *buf);
 
-extern int msm_audio_ion_alloc(
-	struct dma_buf **dma_buf,
-	size_t bufsz,
-	dma_addr_t *paddr,
-	size_t *plen,
-	void **vaddr);
-
-extern int msm_audio_ion_free(
-	struct dma_buf *dma_buf);
-
 extern int apr_deregister(
 	void *handle);
 #endif
@@ -335,7 +325,7 @@ static int check_cal_block(
 
 #if (LINUX_VERSION_CODE > KERNEL_VERSION(4, 11, 12))
 	if (0 == afe->cal_block.fd) {
-		ret = msm_audio_ion_alloc((struct dma_buf **)(&(afe->cal_block.fd)),
+		ret = msm_audio_ion_alloc((void **)(&(afe->cal_block.fd)),
 				CAL_BLOCK_MAP_SIZE, &(afe->cal_block.paddr),
 				&(afe->cal_block.pa_size), &(afe->cal_block.kvaddr));
 #else
@@ -958,7 +948,7 @@ int sipa_afe_close(
 	/* free ion buf */
 #if (LINUX_VERSION_CODE > KERNEL_VERSION(4, 11, 12))
 	if (0 != afe->cal_block.fd) {
-		ret = msm_audio_ion_free((struct dma_buf *)afe->cal_block.fd);
+		ret = msm_audio_ion_free((void *)afe->cal_block.fd);
 		if (0 != ret) {
 			pr_err("[  err][%s] %s: ion free error, close failed !! "
 				"ret = %d \r\n",

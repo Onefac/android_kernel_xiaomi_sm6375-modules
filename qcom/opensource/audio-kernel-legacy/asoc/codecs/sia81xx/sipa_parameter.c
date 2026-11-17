@@ -105,7 +105,8 @@ void sipa_fw_loaded_work(struct work_struct *work)
 		goto load_error;
 	}
 
-	memcpy(&sipa_parameters->fw, cont->data, sz);
+	/* fw is followed by its data_size payload in the same allocation */
+	memcpy((void *)sipa_parameters + offsetof(SIPA_PARAM, fw), cont->data, sz);
 	release_firmware(cont);
 
 	/* load writeable fw */
@@ -229,7 +230,6 @@ int sipa_param_write_spk_calibration(
 	int32_t a)
 {
 	struct file *file;
-	mm_segment_t fs;
 	loff_t pos = 0;
 	char fw_path[256];
 	//int ret = 0;
@@ -268,13 +268,10 @@ int sipa_param_write_spk_calibration(
 		return -EEXEC;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
 
 	//ret = kernel_write(file, (const char *)&sipa_parameters->writeable.cal_spk[ch],
 		//sizeof(SIPA_PARAM_CAL_SPK), &pos);
 
-	set_fs(fs);
 
 	filp_close(file, NULL);
 
@@ -291,7 +288,6 @@ int sipa_param_write_spk_r0(
 	uint32_t cal_ok)
 {
 	struct file *file;
-	mm_segment_t fs;
 	loff_t pos = 0;
 	char fw_path[256];
 	//int ret = 0;
@@ -327,13 +323,10 @@ int sipa_param_write_spk_r0(
 		return -EEXEC;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
 
 	//ret = kernel_write(file, (const char *)&sipa_parameters->writeable.cal_spk[ch],
 		//sizeof(SIPA_PARAM_CAL_SPK), &pos);
 
-	set_fs(fs);
 
 	filp_close(file, NULL);
 
@@ -382,7 +375,6 @@ int sipa_param_write_spk_model(
 {
 
 	struct file *file;
-	mm_segment_t fs;
 	loff_t pos = 0;
 	char fw_path[256];
 	//int ret = 0;
@@ -420,13 +412,10 @@ int sipa_param_write_spk_model(
 		return -EEXEC;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
 
 	//ret = kernel_write(file, (const char *)&sipa_parameters->writeable.spk_model[ch],
 		//sizeof(SIPA_PARAM_SPK_MODEL_PARAM), &pos);
 
-	set_fs(fs);
 
 	filp_close(file, NULL);
 
@@ -521,7 +510,7 @@ int sipa_param_read_extra_cfg(
 	return 0;
 }
 
-const SIPA_PARAM *sipa_param_instance()
+const SIPA_PARAM *sipa_param_instance(void)
 {
 	if (1 != sipa_fw_loaded)
 		return NULL;
@@ -543,7 +532,6 @@ void sipa_param_create_default_param(void)
 {
 #if 0
 	struct file *file;
-	mm_segment_t fs;
 	loff_t pos = 0;
 	char fw_path[256];
 	int ret = 0, i = 0;
@@ -573,13 +561,10 @@ void sipa_param_create_default_param(void)
 		return ;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
 
 	//ret = kernel_write(file, (const char *)&sipa_parameters,
 		//sizeof(sipa_parameters), &pos);
 
-	set_fs(fs);
 
 	filp_close(file, NULL);
 
